@@ -21,8 +21,8 @@
 [plugin]
 id          = "nota.slidev"
 name        = "Slidev Slides"
-version     = "0.1.2"
-api         = "v2.3"
+version     = "0.1.3"
+api         = "v2.6"
 
 description = "Play the current Markdown as slides. Runs your local Slidev and embeds the preview in the side panel."
 license     = "BSD-2-Clause"
@@ -68,7 +68,10 @@ cmd = "npx @slidev/cli"
 # 调试旋钮：`NOTA_SLIDEV_CMD="node /path/to/slidev.js"` 之类能整条换掉 `cmd`
 #（`args` 照样接在后面）。改这个环境变量是排查"是不是 npx 的问题"最快的路。
 cmd_env = "NOTA_SLIDEV_CMD"
-args = ["{entry}", "--port", "{port}", "--no-open"]
+# `{theme_arg}` is optional. The host omits the whole argument when the plugin
+# does not provide a value. Slidev uses it only for theme-less documents whose
+# unrequested default theme is absent.
+args = ["{entry}", "--port", "{port}", "--no-open", "{theme_arg}"]
 
 # 入口文件名。点开头（宿主另有一条规矩：这类影子文件不该在用户的文件树里显眼）。
 # Slidev 实测认这个名字（2026-09-24，53.0.0）。

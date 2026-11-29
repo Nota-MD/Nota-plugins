@@ -237,6 +237,19 @@ local function required_theme(nota)
   return { need = "node_modules/" .. pkg, pkg = pkg, theme_name = theme_name }
 end
 
+--- Return the optional CLI argument that lets a theme-less document start
+--- when Slidev's unrequested default theme is not installed.
+---
+--- Explicit themes are never replaced. The override is applied only when the
+--- document has no `theme:` entry and the probe confirmed that Slidev's default
+--- package is absent.
+local function theme_argument(p, want)
+  if p and p.need_found == false and want and not want.theme_name then
+    return "--theme=none"
+  end
+  return nil
+end
+
 --- 现探一次，**当场等**。用在"用户刚点了一下"的场合：那一刻给的结论得是此刻的。
 ---
 --- 两个返回值：宿主的报告 + 这份文档要问的那个包（`required_theme` 那张表）。
@@ -283,15 +296,24 @@ local function describe_probe(p, want)
   local ver = p.version and (" " .. p.version) or ""
 
   if p.state == "ready" then
+    if not p.root then
+      return {
+        state = "missing",
+        tone = "warn",
+        message = T("Slidev%s is installed, but this document has not been saved to disk yet.", ver),
+        detail = T("Slidev takes the entry file's directory as the project root (relative paths such as `![](./img.png)` rely on it), and a brand-new document has no directory yet. Save it first, then try again."),
+      }
+    end
+    if theme_argument(p, want) then
+      return {
+        state = "notheme",
+        tone = "warn",
+        message = T("The default theme `%s` is not installed. The preview can start without a theme.", want.pkg),
+        detail = T("Nota will pass `--theme=none` to Slidev without changing this document. Install the default theme with `npm i %s` in `%s` for the default appearance, or declare an installed theme in the document.", want.pkg, p.root),
+        fallback = true,
+      }
+    end
     if not p.marker_found then
-      if not p.root then
-        return {
-          state = "missing",
-          tone = "warn",
-          message = T("Slidev%s is installed, but this document has not been saved to disk yet.", ver),
-          detail = T("Slidev takes the entry file's directory as the project root (relative paths such as `![](./img.png)` rely on it), and a brand-new document has no directory yet. Save it first, then try again."),
-        }
-      end
       return {
         state = "missing",
         tone = "warn",
@@ -310,23 +332,6 @@ local function describe_probe(p, want)
     -- （"把开头那行 `theme:` 改成一个装过的"）在后者身上是**照着做不出来的**。
     -- 判据就是 `want.theme_name` 是不是 `nil`（`required_theme` 带出来的）。
     if p.need_found == false and want then
-      if not want.theme_name then
-        -- ⚠️ 这一支是**2026-09-26 用户那份文档的形状**：他有 `@slidev/theme-seriph`
-        -- 却一个 `theme:` 都没写，于是 Slidev 去要 `@slidev/theme-default`。
-        -- 而 53 起那个包**不再随 `@slidev/cli` 一起装**（实测：本机 `find` 它 0 命中，
-        -- 而没写主题的文档一跑就退、写 `theme: none` 或 `theme: seriph` 的都能起）——
-        -- 也就是说**全新按官方指南装的机器上，没写主题的文档都跑不起来**。
-        return {
-          state = "notheme",
-          tone = "warn",
-          message = T("This document names no theme, and the default theme `%s` Slidev asks for is not installed.", want.pkg),
-          detail = T("Looked for `%s` (and in every parent directory). Even a document that names no theme makes Slidev look for that default theme package inside the project — since 53 it no longer ships with `@slidev/cli` — and Slidev exits when it cannot find one. Three ways out: run `npm i %s` inside `%s` (that gives you the default look); or add three lines at the very top of the document — `---`, `theme: none`, `---` (no theme, just to get the content on screen); or write the name of a theme that is installed on this machine.",
-            want.need,
-            p.root,
-            want.pkg
-          ),
-        }
-      end
       return {
         state = "notheme",
         tone = "warn",
@@ -548,12 +553,14 @@ local function idle_blocks(nota, s)
     return blocks
   end
 
-  local force = d.state ~= "ready"
+  local fallback = d.fallback == true
+  local force = d.state ~= "ready" and not fallback
   local items = {
     {
       -- 探不通时是「仍然试一次」：**探测是有根据的猜测，不是证明**
       --（主题可能装在别处、命令可能装在 PATH 之外），所以永远留一条硬闯的路。
-      label = force and T("Try anyway") or T("Start preview"),
+      label = fallback and T("Start without a theme")
+        or (force and T("Try anyway") or T("Start preview")),
       command = "start",
       style = "primary",
       args = { force = force },
@@ -591,8 +598,9 @@ local function do_start(nota, force)
   -- 一两秒——接下来要等 180 秒的启动，这点不算什么。
   local p, want = probe_now(nota)
   local d = describe_probe(p, want)
+  local theme_arg = theme_argument(p, want)
 
-  if d.state ~= "ready" and not force then
+  if d.state ~= "ready" and not d.fallback and not force then
     -- **不盲起**：先告诉用户差什么。面板上那句话是同一句（`describe_probe`），
     -- 两处共用一个来源，免得菜单里说的和面板里说的不一样。
     nota.ui.notify(d.message, "warn")
@@ -605,7 +613,11 @@ local function do_start(nota, force)
   -- ⚠️ **包 pcall**：`start` 失败时是**抛错**的（超时、进程起不来、被停掉），
   -- 而"抛出去"在插件里等于"这条命令崩了"——前端只会看到一次调用失败，
   -- 用户看不到病因。接下来那句 `notify` 才是给人看的。
-  local ok, res = pcall(nota.devserver.start)
+  local opts
+  if theme_arg then
+    opts = { vars = { theme_arg = theme_arg } }
+  end
+  local ok, res = pcall(nota.devserver.start, opts)
   if not ok then
     last_error = err_text(res)
     nota.ui.notify(T("The preview did not start: %s", last_error), "error")
@@ -616,7 +628,11 @@ local function do_start(nota, force)
   end
 
   last_error = nil
-  nota.ui.notify(T("Preview started (port %d)", res.port), "success")
+  if theme_arg then
+    nota.ui.notify(T("Preview started without a theme (port %d)", res.port), "success")
+  else
+    nota.ui.notify(T("Preview started (port %d)", res.port), "success")
+  end
   nota.ui.refresh("preview")
   -- Present the running deck in the editor-wide panel instead of leaving it
   -- cramped in the dock. The user can still go back to the document.
