@@ -1,54 +1,54 @@
--- 把 AI 助手那一栏**画出来**：上方的对话标签页、消息、待应用的改动、输入卡片、
--- 两个次要开关、以及"设置在哪"那一句。
+-- **Render** the AI assistant column: the conversation tabs at the top, messages, pending changes, the input card,
+-- the two secondary toggles, and the "where are the settings" line.
 --
--- 2026-09-29 从 `main.lua` 按功能拆出来（那一份当时 997 行）。拆的线是
--- 「**谁只读、谁改东西**」：本文件里**没有一个函数改状态**——从头到尾只做一件事，
--- 把 `chat.lua` / `scope.lua` 里那两份账**翻译成一列内容块**（`kind = "fields"` /
--- `"buttons"` / `"message"` / `"diff"` / `"input"`……那一套见 `docs/13` §面板内容块）。
+-- 2026-09-29: split out of `main.lua` by function (that file was 997 lines at the time). The split line is
+-- "**who only reads, who mutates**": **no function in this file mutates state** — from start to finish it does one thing:
+-- translate the two ledgers in `chat.lua` / `scope.lua` into a column of content blocks (`kind = "fields"` /
+-- `"buttons"` / `"message"` / `"diff"` / `"input"` … see `docs/13` §panel content blocks).
 --
--- ⚠️ 这条例外的只有一处：`M.content` 读得到**当前那个对话**，而"当前是哪个"是
--- `chat.lua` 的账。所以它只调 `chat.current()` / `chat.count()` 这几个**取用**函数，
--- 拿到的表只读不写——写的那几条（新开 / 切 / 关 / 删 / 应用 / 展开）都在 `chat.lua` 里。
+-- ⚠️ The only exception: `M.content` can read **the current conversation**, and "which one is current" is
+-- `chat.lua`'s ledger. So it only calls the **accessor** functions `chat.current()` / `chat.count()`,
+-- and the tables it gets are read-only — the mutating ones (new / switch / close / delete / apply / expand) all live in `chat.lua`.
 --
--- | 文件 | 管什么 |
+-- | File | Responsibility |
 -- |---|---|
--- | `util.lua` | 公共词汇：设置项的键、`read_setting` / `cut` / `len` 这几个小工具 |
--- | `chat.lua` | 对话（状态 ＋ 请求 ＋ 改动块） |
--- | `store.lua` | 对话落盘 |
--- | `scope.lua` | 「AI 可读的文件」 |
--- | **本文件** `panel.lua` | 把上面那几份画成右侧栏那一列内容块（**只读**） |
--- | `main.lua` | 插件外壳：`on_load` / 命令注册 / 菜单与面板声明 |
+-- | `util.lua` | Shared vocabulary: setting keys, the small helpers `read_setting` / `cut` / `len` |
+-- | `chat.lua` | Conversations (state + requests + change blocks) |
+-- | `store.lua` | Conversation persistence |
+-- | `scope.lua` | "Files the AI can read" |
+-- | **This file** `panel.lua` | Renders the above as the right sidebar's column of content blocks (**read-only**) |
+-- | `main.lua` | Plugin shell: `on_load` / command registration / menu and panel declarations |
 --
--- # ⚠️ 2026-10-10：整块版面按用户那句「要让它更现代」重排过
+-- # ⚠️ 2026-10-10: the whole layout was rearranged per the user's "make it more modern"
 --
--- 用户原话是「**修改AI插件。……要让它更现代，类似这种**」（附一张 DeepSeek 的
--- 对话框截图）＋「**API等设置专门放一个窗口**」＋「**对话用标签页管理，在上方**」。
--- 于是这一栏从"一列按钮和清单"变成一张对话框，顺序是（从上到下）：
+-- The user's words were "**Modify the AI plugin. … make it more modern, like this**" (with a DeepSeek
+-- chat screenshot) + "**put API and other settings in a dedicated window**" + "**manage conversations with tabs, at the top**".
+-- So this column went from "a column of buttons and lists" to a chat box, ordered (top to bottom):
 --
--- 1. **标签页**（`kind = "tabs"`，开着的对话各一颗，末尾一颗「＋」）；
--- 2. 消息（一句话都没说时是 `kind = "hero"` 那一行问候）＋ 待应用的改动；
--- 3. **输入卡片**（`kind = "input"`：多行框 ＋ 一排预设小按钮 ＋ 发送键）；
--- 4. 两张**次要开关**（「可读文件」「已关掉的」）——摊开的那两块跟在它们后面；
--- 5. 最后一行灰字：**「API 与模型在设置里」**。
+-- 1. **Tabs** (`kind = "tabs"`, one per open conversation, with a trailing "+");
+-- 2. Messages (the `kind = "hero"` greeting line when nothing has been said) + pending changes;
+-- 3. **Input card** (`kind = "input"`: multiline box + a row of preset buttons + send button);
+-- 4. Two **secondary toggles** ("readable files", "closed") — the expanded sections follow them;
+-- 5. A final gray line: **"API and model are in Settings"**.
 --
--- ⚠️ **五格设置整块搬去了「设置 → 拓展」那扇窗**（2026-10-10）：
--- 地址 / 模型 / 密钥 / 可读上限 / 边生成边显示，现在由宿主画
---（清单里的 `[[settings]]`，见 `plugin.toml` 底下那一段）。从前它们挤在面板最下面、
--- 占掉半屏，而"填一次就不再看"的东西不该常驻在一个聊天窗口里——这也正是用户
--- 那句话的意思。⇒ 本文件里那一段（`settings_blocks`）**整块删掉了**。
+-- ⚠️ **The five settings fields moved wholesale to the "Settings → Extensions" window** (2026-10-10):
+-- URL / model / key / readable limit / stream while generating are now rendered by the host
+-- (`[[settings]]` in the manifest, see the section under `plugin.toml`). They used to be crammed at the bottom of the panel,
+-- taking up half the screen, and "fill once, never look again" things shouldn't live permanently in a chat window — which is exactly what the user
+-- meant. ⇒ That section (`settings_blocks`) was **deleted entirely** from this file.
 --
--- ⚠️ `T` 也要 `bind_text`（`main.lua` 的 `on_load` 里那一句），理由见 `util.lua` 文件头。
--- ⚠️ 变量名一律 ASCII（理由写在 `main.lua` 文件头）。
+-- ⚠️ `T` also needs `bind_text` (the line in `main.lua`'s `on_load`); rationale in the `util.lua` file header.
+-- ⚠️ Variable names are always ASCII (rationale in the `main.lua` file header).
 
--- ── 这一栏自己的两个显示开关 ─────────────────────────────────────────────
+-- ── This column's own two display toggles ─────────────────────────────────────────────
 --
--- 「可读文件」与「已关掉的对话」两块默认**收着**：它们都是"偶尔用一次"的东西，
--- 摊开时会各占掉半屏（文件最多 5 颗按钮、已关掉的对话还可能更多），而聊天的
--- 主视线只该有"消息 ＋ 输入框"。
+-- The "readable files" and "closed conversations" sections are **collapsed** by default: both are "use once in a while" things,
+-- and when expanded each takes half the screen (up to 5 file buttons, possibly more closed conversations), while the chat's
+-- main focus should only be "messages + input box".
 --
--- ⚠️ **状态住在本模块**，`main.lua` 只经 `M.scope_open()` / `M.toggle_scope_open()`
--- 那两对读写——与 `diff.lua` 那份 `show_diff` 同一条口径（`docs/12` §5.9）：
--- 谁的东西谁拿着，别让"两处各存一份"变成"按一下按钮、面板里却没变"。
+-- ⚠️ **State lives in this module**; `main.lua` only goes through `M.scope_open()` / `M.toggle_scope_open()`
+-- for those two read/write pairs — same rule as `diff.lua`'s `show_diff` (`docs/12` §5.9):
+-- whoever owns it holds it; don't let "two copies stored" become "press the button, panel doesn't change".
 local show_scope = false
 local show_closed = false
 
@@ -58,57 +58,57 @@ local scope = require("scope")
 
 local M = {}
 
--- ── 文案 ──────────────────────────────────────────────────────────────────
--- 每个模块各有一份 `T`，都由 `main.lua` 的 `on_load` 接上（见 `util.lua` 文件头）。
+-- ── Text ──────────────────────────────────────────────────────────────────
+-- Each module has its own `T`, all wired up by `main.lua`'s `on_load` (see the `util.lua` file header).
 local T = function(s) return s end
 
---- 把文案取词器接上宿主（由 `main.lua` 的 `on_load` 调）。
+--- Wire the text lookup into the host (called by `main.lua`'s `on_load`).
 function M.bind_text(f)
   T = f
 end
 
--- ── 上限 ──────────────────────────────────────────────────────────────────
+-- ── Limits ──────────────────────────────────────────────────────────────────
 --
--- ⚠️ 每一个都是**为了"这一栏还能看"**：右侧栏只有 260px 宽，而对话是会长的东西，
--- 不设上限的话一屏里全是一个月前的聊天记录。
---（另外两条上限跟对话走，在 `chat.lua`；对文件的那条在 `scope.lua`。）
+-- ⚠️ Every one of these is **so this column stays readable**: the right sidebar is only 260px wide, and conversations grow,
+-- so without limits a screen would be nothing but month-old chat logs.
+-- (The other two limits follow the conversation, in `chat.lua`; the file one is in `scope.lua`.)
 
---- 面板上最多画最近几条消息。
+--- Maximum number of recent messages to render in the panel.
 local SHOW_MSGS = 8
 
---- 一块改动最多画多少行。**只是画**——应用用的是完整的那份。
+--- Maximum lines to render per change block. **Render only** — applying uses the full version.
 local SHOW_DIFF_LINES = 120
 
---- 一条消息**收起时**最多画多少字（第 59 项）。
+--- Maximum characters to render per message **when collapsed** (item 59).
 ---
---- ⚠️ 这两个数从前是 15000 / 1000，也就是"几乎不折"。260px 宽的一栏里，
---- 15000 字是几百行，一屏里那一条就把别的全顶出去了——而用户真正要的
---- 是"扫一眼这段说了什么"。想细读就点那颗「展开全文」，它就在同一条下面。
+--- ⚠️ These two used to be 15000 / 1000, i.e. "barely folds at all". In a 260px-wide column,
+--- 15000 characters is hundreds of lines; one message would push everything else off screen — and what the user actually wants
+--- is "glance at what this says". To read closely, click the "expand full text" button right below it.
 local PREVIEW_AI = 1500
 local PREVIEW_USER = 300
 
---- 宿主一次最多画多少字的**一块文本**。
+--- Maximum characters of **a single text block** the host renders at once.
 ---
---- ⚠️ 抄一份在插件里是**不得不**：宿主与前端对一条文本的兜底都是 20000 字
---- （`lua/api/ui.rs::面板文本上限` / `ui/panel-nodes.ts::消息上限`），而它们
---- 超了就**闷声截断**、只留一个 `…`。压在它们下面，用户看到的就是我们自己
---- 那句"只画到这儿"——那正是第 59 项要的那件事：**别让"看不见"是无声的**。
---- 宿主那边改了数，这里要跟着改（`docs/07` 第 59 项记着）。
+--- ⚠️ Duplicating this in the plugin is **unavoidable**: both the host and the frontend cap a text at 20000 characters
+--- (`lua/api/ui.rs::面板文本上限` / `ui/panel-nodes.ts::消息上限`), and when they
+--- exceed it they **silently truncate**, leaving only a `…`. Staying under them means the user sees our own
+--- "only rendered up to here" line — which is exactly what item 59 wants: **don't let "can't see it" be silent**.
+--- If the host changes the number, change it here too (noted in `docs/07` item 59).
 local HOST_TEXT_MAX = 20000
 
---- 「AI 可读的文件」那一排按钮上的两个记号：挂着 / 没挂。
+--- The two markers on the "files the AI can read" button row: attached / not attached.
 ---
---- ⚠️ 写成常量而**不是直接写在 `label = "✓ " .. p` 里**：`tools/i18n-check.sh`
---- 会把 `label = "…"` 当成一条**文案键**（那条规矩是为了 `PRESETS` 那种
---- "表里存原文、用的时候才 `T(...)`"的写法，见它 §③）。这两个记号是符号、
---- 不进翻译表，写成字面量的话它每次都会报"还有两条没翻"。
+--- ⚠️ Written as constants rather than **inline in `label = "✓ " .. p`**: `tools/i18n-check.sh`
+--- treats `label = "…"` as a **text key** (that rule is for the `PRESETS` style of
+--- "store raw text in the table, `T(...)` only at use time", see its §③). These two markers are symbols,
+--- not in the translation table; as literals it would report "two untranslated" every time.
 local ON = "✓ "
 local OFF = "○ "
 
--- ── 对话：上方的标签页 ────────────────────────────────────────────────────
+-- ── Conversations: tabs at the top ────────────────────────────────────────────────────
 
---- 关着的那几个对话（下标 + 对话本身）。**两处要用**（那两颗小开关的计数、
---- 摊开时那一列），所以只数一遍。
+--- The closed conversations (index + conversation itself). **Used in two places** (the counts on the two small toggles,
+--- and the list when expanded), so count only once.
 local function closed_chats()
   local out = {}
   for i = 1, chat.count() do
@@ -120,16 +120,16 @@ local function closed_chats()
   return out
 end
 
---- 上方那一排标签页：**开着的对话各一颗**（第 61 项 (a) 那一件，2026-10-10 换的形）。
+--- The tab row at the top: **one tab per open conversation** (item 61 (a), reshaped 2026-10-10).
 ---
---- ⚠️ 标题存的是**原文**（`chat.lua::fresh` 那个"新对话"是模块级求值的，
---- 那时 `T` 还是占位符），所以这里要现取一次译文。
+--- ⚠️ The title stores the **raw text** (`chat.lua::fresh`'s "New conversation" is evaluated at module level,
+--- when `T` is still a placeholder), so fetch the translation again here.
 ---
---- ⚠️ 一颗标签是**两颗动作**：点字面切过去（`switch_chat`）、点右边那颗小叉关掉
---- （`close_chat`，2026-10-10 起它认 `id`，所以关的不一定是当前那个）。
---- 关**不是删**（第 61 项 (b)）：关掉的那个只是不再进上下文，随时能再打开——
---- 所以那颗叉**不画成红的**，而且它挂在每一颗标签上不会误伤（红色那颗在
---- 「已关掉的」摊开之后才出现）。
+--- ⚠️ A tab is **two actions**: click the label to switch (`switch_chat`), click the small × on the right to close
+--- (`close_chat`; since 2026-10-10 it takes `id`, so the one closed isn't necessarily the current one).
+--- Closing is **not deleting** (item 61 (b)): a closed one just stops entering context and can be reopened anytime —
+--- so the × **isn't drawn red**, and being on every tab it can't cause accidents (the red one only appears
+--- after "closed" is expanded).
 local function tabs_block()
   local items = {}
   for i = 1, chat.count() do
@@ -159,7 +159,7 @@ local function tabs_block()
   }
 end
 
---- 关着的那些：**那一块摊开时**画的一列（默认收着，见上面那两个开关）。
+--- The closed ones: the list rendered **when that section is expanded** (collapsed by default, see the two toggles above).
 local function closed_blocks()
   local closed = closed_chats()
   if #closed == 0 then
@@ -175,8 +175,8 @@ local function closed_blocks()
   local closed_items = {}
   for _, e in ipairs(closed) do
     local title = T(e.c.title)
-    -- ⚠️ 记号走 `OFF` 那个常量（理由见它上面那段）：`label = "○ " .. x` 这种写法
-    -- 会被 `tools/i18n-check.sh` §③ 当成一条**文案键**，而它是符号、不进翻译表。
+    -- ⚠️ The marker goes through the `OFF` constant (rationale above it): a literal like `label = "○ " .. x`
+    -- would be treated by `tools/i18n-check.sh` §③ as a **text key**, but it's a symbol and not in the translation table.
     closed_items[#closed_items + 1] = {
       label = OFF .. title,
       command = "reopen_chat",
@@ -185,8 +185,8 @@ local function closed_blocks()
   end
   blocks[#blocks + 1] = { kind = "buttons", items = closed_items }
 
-  -- ⚠️ 关着的也要能**删**：先打开再删是条路，但用户想清的正是"我不想再看见它"，
-  -- 逼他先把它打开一遍是反的。所以单独给一排红的，一颗对一个。
+  -- ⚠️ Closed ones must also be **deletable**: open-then-delete is one path, but what the user wants to clear is "I don't want to see it again",
+  -- and forcing them to open it first is backwards. So give a separate red row, one per item.
   local drop_items = {}
   for _, e in ipairs(closed) do
     drop_items[#drop_items + 1] = {
@@ -200,20 +200,20 @@ local function closed_blocks()
   return blocks
 end
 
--- ── 消息 ──────────────────────────────────────────────────────────────────
+-- ── Messages ──────────────────────────────────────────────────────────────────
 
---- 一条消息 ＋（够长时）一颗「展开全文」。
+--- One message + (when long enough) an "expand full text" button.
 ---
---- 返回一串块：**主块在前，按钮在后**——按钮长在这条消息下面，而不是飘到
---- 这一列的最后去。
+--- Returns a list of blocks: **main block first, button after** — the button grows under this message rather than floating
+--- to the end of the column.
 local function one_message(nota, c, i, m, is_last)
   local blocks = {}
   local full = m.text
   local is_ai = (m.role == "assistant")
 
   if is_ai then
-    -- ⚠️ 显示的是**拆掉改动块之后的正文**：改动块在下面单独画成一块 diff，
-    -- 两处都画一遍，用户要读的东西就被夹在中间了。
+    -- ⚠️ Displays the **body with change blocks stripped out**: change blocks are rendered separately as a diff below,
+    -- and drawing both would sandwich what the user needs to read.
     local p = chat.parse(nota, full)
     full = p.text
     if full == "" then
@@ -226,24 +226,24 @@ local function one_message(nota, c, i, m, is_last)
 
   if m.role == "assistant" then
     local limit = shown and HOST_TEXT_MAX or PREVIEW_AI
-    -- ⚠️ `copy = true`（2026-10-10）：宿主在每一条底下画一颗「复制」。
-    -- 插件这边没有剪贴板 API，所以这是一句**请求**，不是一条命令
-    --（见 `docs/13` 那条 `kind = "message"`）。
+    -- ⚠️ `copy = true` (2026-10-10): the host draws a "copy" button under each message.
+    -- The plugin has no clipboard API, so this is a **request**, not a command
+    -- (see `docs/13`'s `kind = "message"`).
     blocks[#blocks + 1] = { kind = "message", from = "ai", text = util.cut(full, limit), copy = true }
   elseif m.role == "user" then
     local limit = shown and HOST_TEXT_MAX or PREVIEW_USER
     blocks[#blocks + 1] = { kind = "message", from = "user", text = util.cut(full, limit), copy = true }
   elseif m.role == "error" then
-    -- 失败的那一轮。**用 danger 画**：它是一句要用户处理的话（密钥不对、
-    -- 连不上），不是聊天内容。
+    -- A failed round. **Rendered with danger**: it's something the user must act on (bad key,
+    -- can't connect), not chat content.
     blocks[#blocks + 1] = { kind = "text", tone = "danger", text = full }
   else
-    -- `note` 之类：旁白，灰色。
+    -- `note` etc.: narration, gray.
     blocks[#blocks + 1] = { kind = "text", tone = "muted", text = full }
   end
 
-  -- 只有真被截过的那几条才画按钮。⚠️ **`user` 也画**：用户自己敲的长段落
-  -- 一样会被折，凭什么它就不能展开。
+  -- Only messages that were actually truncated get the button. ⚠️ **`user` too**: long paragraphs the user typed
+  -- get folded just the same, so why shouldn't they expand.
   local preview = is_ai and PREVIEW_AI or PREVIEW_USER
   if is_ai or m.role == "user" then
     if chars > preview then
@@ -260,8 +260,8 @@ local function one_message(nota, c, i, m, is_last)
     end
   end
 
-  -- ⚠️ 展开之后**还是画不完**的话，明说一句。第 59 项那句"只把上限调大不算解决"
-  -- 说的就是这个：上限调到多少都有可能不够，**能看见"还不够"**才是解决。
+  -- ⚠️ If it **still doesn't fit** after expanding, say so explicitly. Item 59's "just raising the limit isn't a fix"
+  -- means this: no matter how high the limit, it can be insufficient; **being able to see "still not enough"** is the fix.
   if shown and chars > HOST_TEXT_MAX then
     blocks[#blocks + 1] = {
       kind = "text",
@@ -270,9 +270,9 @@ local function one_message(nota, c, i, m, is_last)
     }
   end
 
-  -- ⚠️ **最后一条是 AI 回答时**，底下挂一颗「重试」（2026-10-10 加）。
-  -- 判据与理由写在 `chat.lua::retry_last` 那段：末尾是错误说明时不给
-  --（重试一次还是同样结果），还在生成时宿主会把按钮灰着（`busy`）。
+  -- ⚠️ **When the last message is an AI reply**, attach a "retry" button below (added 2026-10-10).
+  -- Criteria and rationale in the `chat.lua::retry_last` section: not shown when the end is an error explanation
+  -- (retrying gives the same result); while still generating the host grays out the button (`busy`).
   if is_last and m.role == "assistant" then
     blocks[#blocks + 1] = {
       kind = "buttons",
@@ -283,15 +283,15 @@ local function one_message(nota, c, i, m, is_last)
   return blocks
 end
 
---- 对话本身：最近几条消息。
+--- The conversation itself: the most recent messages.
 local function messages_blocks(nota, c)
   local blocks = {}
   local msgs = c.msgs
 
   if #msgs == 0 then
-    -- ⚠️ 空对话那一屏 2026-10-10 从 `empty`（一句小灰字）换成 `hero`
-    --（一行大字 ＋ 一行小字）：现代对话框在一句都没聊时画的就是这个，
-    -- 而用户那句"要让它更现代"要的正是这一眼的差别。
+    -- ⚠️ The empty-conversation screen changed 2026-10-10 from `empty` (a small gray line) to `hero`
+    -- (a large line + a small line): that's what modern chat boxes draw when nothing has been said,
+    -- and that first-glance difference is exactly what the user's "make it more modern" asked for.
     blocks[#blocks + 1] = {
       kind = "hero",
       title = T("Hello — let's chat"),
@@ -318,13 +318,13 @@ local function messages_blocks(nota, c)
   return blocks
 end
 
--- ── 待应用的改动 ──────────────────────────────────────────────────────────
+-- ── Pending changes ──────────────────────────────────────────────────────────
 
---- 待应用的那块改动。**只画在右侧栏那一份里**。
+--- The pending change block. **Rendered only in the right sidebar copy**.
 ---
---- ⚠️ 那颗「在编辑区看」是这里唯一画它的地方，所以没有"要不要画"这个参数了：
---- 编辑区那一份（`review_blocks`）2026-09-26 已经取消——它现在直接画在正文上，
---- 用不着先摆一颗"去编辑区"的按钮再点一下。
+--- ⚠️ The "view in editor" button is the only place it's drawn here, so there's no "should we draw it" parameter anymore:
+--- the editor-area copy (`review_blocks`) was removed 2026-09-26 — it now draws directly on the body,
+--- no need to place a "go to editor" button and click it first.
 local function patch_blocks(c)
   local blocks = {}
   local patch = c.patch
@@ -381,9 +381,9 @@ local function patch_blocks(c)
   local items = {
     { label = T("Apply changes"), command = "apply_patch", style = "primary" },
     { label = T("Discard changes"), command = "discard_patch" },
-    -- ⚠️ 右侧那 260px 里，这种 diff 只能挤出改动的那几行，而"这一改对不对"
-    -- 恰恰要看上下文。所以给一条**换到正文那么宽去看**的路——它现在把改动
-    -- 就地画在正文上（`review_patch`），正文一个字不动。
+    -- ⚠️ In the 260px on the right, such a diff can only squeeze in the changed lines, while "is this change right"
+    -- depends precisely on context. So provide a path to **view it at full body width** — it now draws the change
+    -- in place on the body (`review_patch`), without touching a single character of the body.
     { label = T("View in editor"), command = "review_patch" },
   }
   blocks[#blocks + 1] = { kind = "buttons", items = items }
@@ -391,14 +391,14 @@ local function patch_blocks(c)
   return blocks
 end
 
--- ── 可读的文件（第 61 项 (c)）─────────────────────────────────────────────
+-- ── Readable files (item 61 (c)) ─────────────────────────────────────────────
 
---- 「AI 可读的文件」那一段：开关 ＋ 预算。
+--- The "files the AI can read" section: toggle + budget.
 ---
---- ⚠️ **不读文件内容**：这一段每次刷新都跑，而 5 个 `.md` 加起来可能是几 MB。
---- 这里只列名字（`nota.fs.list` 一次 `read_dir`），大小的事交给 `scope.render`——
---- 它只在**真要发请求的时候**跑一次，而"哪个文件被截了"会作为一条旁白
---- 落在对话里给用户看（`chat.lua::M.send`）。
+--- ⚠️ **Does not read file contents**: this section runs on every refresh, and 5 `.md` could total several MB.
+--- Only names are listed here (`nota.fs.list` once per `read_dir`); sizes are left to `scope.render` —
+--- which runs only **when actually sending a request**, and "which file got truncated" lands as a narration line
+--- in the conversation for the user to see (`chat.lua::M.send`).
 local function scope_blocks(nota, c)
   local blocks = {}
   local picked = c.scope or {}
@@ -420,8 +420,8 @@ local function scope_blocks(nota, c)
   end
 
   local items = {}
-  -- 已选的先画（**包括那些已经不在了的**）：不画的话用户就摘不掉它，
-  -- 而它每一轮都会去读一次、失败一次、在对话里留一句。
+  -- Selected ones are drawn first (**including those that no longer exist**): otherwise the user can't detach them,
+  -- and every round it gets read, fails, and leaves a line in the conversation.
   for _, p in ipairs(picked) do
     items[#items + 1] = {
       label = ON .. p,
@@ -449,19 +449,19 @@ local function scope_blocks(nota, c)
   return blocks
 end
 
--- ── 设置（挪到了最下面）───────────────────────────────────────────────────
+-- ── Settings (moved to the bottom) ───────────────────────────────────────────────────
 --
--- ⚠️ **2026-10-10：这里从前是本文件里最长的一段**（五行现状 ＋ 五颗带 prompt 的
--- 按钮：改密钥 / 改地址 / 改模型 / 改可读上限 / 边生成边显示）。用户那句「API等
--- 设置专门放一个窗口」之后，五格**整块搬去了「设置 → 拓展」**——宿主照着
--- `plugin.toml` 底下那五段 `[[settings]]` 画（`docs/11` §2.5）。这一栏里只剩
--- **一句指路的话**，因为它再也读不到"用户配了什么"之外的任何东西要管。
+-- ⚠️ **2026-10-10: this used to be the longest section in this file** (five status lines + five prompt-bearing
+-- buttons: change key / change URL / change model / change readable limit / stream while generating). After the user's "put API and
+-- other settings in a dedicated window", the five fields **moved wholesale to "Settings → Extensions"** — the host renders them per
+-- the five `[[settings]]` sections under `plugin.toml` (`docs/11` §2.5). All that's left in this column is
+-- **one pointer line**, since it no longer reads anything beyond "what the user configured" that needs managing.
 
---- 最后那一句灰字：设置在哪。
+--- The final gray line: where the settings are.
 ---
---- ⚠️ **这里只指路、不摆按钮**：插件没有"打开设置窗"这条 API（`docs/13` §8），
---- 面板上摆一颗点不动的按钮比不摆更坏（见 `buttons` 那条"没写 command 就画成灰的"
---- ——那是对**作者**的提醒，不是给用户的界面）。
+--- ⚠️ **Pointer only, no button**: the plugin has no "open settings window" API (`docs/13` §8),
+--- and a dead button in the panel is worse than none (see `buttons`'s "no command → drawn gray"
+--- — that's a reminder for **authors**, not UI for users).
 local function settings_hint()
   return {
     kind = "text",
@@ -470,10 +470,10 @@ local function settings_hint()
   }
 end
 
--- ── 那两张次要开关（可读文件 / 已关掉的）──────────────────────────────────
+-- ── The two secondary toggles (readable files / closed) ──────────────────────────────────
 
---- 两张小开关。**只在那一块真有东西时给**（没有已关掉的对话就不摆第二颗）：
---- 一颗点了什么都不发生的开关，比没有这颗更让人困惑。
+--- Two small toggles. **Only shown when that section actually has content** (no closed conversations → no second toggle):
+--- a toggle that does nothing when clicked is more confusing than no toggle.
 local function more_blocks(nota, c)
   local items = {
     {
@@ -493,34 +493,34 @@ local function more_blocks(nota, c)
   return { { kind = "buttons", items = items } }
 end
 
--- ── 整栏 ──────────────────────────────────────────────────────────────────
+-- ── Whole column ──────────────────────────────────────────────────────────────────
 
---- 面板此刻该显示什么。**每次拉都现跑**（见 `docs/13` §render）。
+--- What the panel should show right now. **Recomputed on every pull** (see `docs/13` §render).
 ---
---- ⚠️ 局部变量叫 `c` 而不是 `chat`：`chat` 这个名字在本文件里是**那个模块**
----（顶上 `local chat = require("chat")`），撞名了不会报错，只会静悄悄地调错东西。
+--- ⚠️ The local variable is named `c`, not `chat`: `chat` is **that module** in this file
+--- (`local chat = require("chat")` at the top); a name clash won't error, it'll just silently call the wrong thing.
 function M.content(nota)
   local c = chat.current()
   local key = util.read_setting(nota, util.KEY_API, "")
   local blocks = {}
 
-  -- ① 标签页在最上面（第 61 项 (a)，2026-10-10 换的形）。
+  -- ① Tabs at the very top (item 61 (a), reshaped 2026-10-10).
   blocks[#blocks + 1] = tabs_block()
 
-  -- ⚠️ 标签页底下跟一行**小灰字**：现在用的是哪个模型。
-  -- 这一格从前住在面板最下面那五格"现状"里；整块搬走之后，"我在跟哪个模型说话"
-  -- 这条该留在聊天时看得见的地方——现代对话框把它画在标题底下（用户点名参照的
-  -- 那份 Markra 源码也是这个位置），而**地址与密钥**不在这儿：那是设置，
-  -- 不是聊天时该占位置的东西。
+  -- ⚠️ Below the tabs is a **small gray line**: which model is in use.
+  -- This field used to live in the five "status" fields at the bottom of the panel; after the wholesale move, "which model am I talking to"
+  -- should stay visible while chatting — modern chat boxes draw it under the title (the Markra source the user
+  -- referenced also puts it there), while **URL and key** are not here: those are settings,
+  -- not something that should take up space while chatting.
   blocks[#blocks + 1] = {
     kind = "text",
     tone = "muted",
     text = T("Model: %s", util.read_setting(nota, util.KEY_MODEL, util.DEFAULT_MODEL)),
   }
 
-  -- ② 一个开着的对话都没有（所有对话都被关掉了）→ 只剩指路的一句。
-  -- ⚠️ 这一屏**不画 hero ＋ 输入框**：没有对话就没有地方放那条消息，
-  -- 画了等于让用户敲一段话、按发送、拿一句"没有打开的对话"。
+  -- ② No open conversation (all closed) → only the pointer line.
+  -- ⚠️ This screen **doesn't draw the hero + input box**: with no conversation there's nowhere for the message to go,
+  -- and drawing it would mean the user types, hits send, and gets "no open conversation".
   if not c then
     blocks[#blocks + 1] = {
       kind = "text",
@@ -534,7 +534,7 @@ function M.content(nota)
     return blocks
   end
 
-  -- ③ 消息（空对话时那一块是 `hero`）＋ 待应用的改动。
+  -- ③ Messages (`hero` when empty) + pending changes.
   for _, b in ipairs(messages_blocks(nota, c)) do
     blocks[#blocks + 1] = b
   end
@@ -542,11 +542,11 @@ function M.content(nota)
     blocks[#blocks + 1] = b
   end
 
-  -- ④ 输入卡片：多行框 ＋ 一排预设 ＋ 发送键（`kind = "input"`，2026-10-10
-  -- 起它还认 `chips`）。
+  -- ④ Input card: multiline box + a row of presets + send button (`kind = "input"`; since 2026-10-10
+  -- it also takes `chips`).
   if key == "" then
-    -- ⚠️ 没密钥时**连输入框都不画**：画了的话用户敲一段话、按发送、等几秒、
-    -- 拿到一句"还没填密钥"。不如把话先说在前面——而且现在能直接告诉他去哪儿填。
+    -- ⚠️ With no key, **don't even draw the input box**: otherwise the user types, hits send, waits a few seconds,
+    -- and gets "no key set yet". Better to say it upfront — and now we can tell them where to fill it in.
     blocks[#blocks + 1] = {
       kind = "text",
       tone = "warn",
@@ -555,7 +555,7 @@ function M.content(nota)
   else
     local chips = {}
     for _, id in ipairs(chat.preset_order()) do
-      -- ⚠️ 预设名**现取译文**（`chat.lua` 里那张 `PRESETS` 是模块级常量，求值时 `T` 还没接上宿主）。
+      -- ⚠️ Preset names are **fetched fresh** (the `PRESETS` in `chat.lua` is a module-level constant; at evaluation time `T` isn't wired to the host yet).
       chips[#chips + 1] = { label = T(chat.preset(id).label), command = id }
     end
     blocks[#blocks + 1] = {
@@ -564,7 +564,7 @@ function M.content(nota)
       submit = "send",
       submit_label = T("Send"),
       placeholder = T("Ask something, or have it edit the document…"),
-      -- 多行框里回车是换行，发送是 Ctrl+Enter（前端 `PanelBody.tsx` 定的规矩）。
+      -- In the multiline box, Enter is a newline and Ctrl+Enter sends (rule set by the frontend `PanelBody.tsx`).
       hint = T("Ctrl+Enter to send · Enter for a new line"),
       multiline = true,
       chips = chips,
@@ -585,35 +585,35 @@ function M.content(nota)
     end
   end
 
-  -- ⑥ 设置在哪（一句话，最下面）。
+  -- ⑥ Where the settings are (one line, at the bottom).
   blocks[#blocks + 1] = { kind = "separator" }
   blocks[#blocks + 1] = settings_hint()
 
   return blocks
 end
 
--- ── 那两张次要开关的读写（`main.lua` 注册的两条命令调它们）────────────────
+-- ── Read/write for the two secondary toggles (called by the two commands registered in `main.lua`) ────────────────
 --
--- ⚠️ 与 `diff.lua` 的 `M.show()` / `M.toggle()` 同一套：**状态在本模块**，
--- 命令那一层只转一下手。两处各存一份的话，症状是"点了按钮、面板里没变"。
+-- ⚠️ Same pattern as `diff.lua`'s `M.show()` / `M.toggle()`: **state in this module**,
+-- the command layer just forwards. With two copies stored, the symptom is "clicked the button, panel didn't change".
 
---- 「AI 可读的文件」那一块摊开了没有。
+--- Whether the "files the AI can read" section is expanded.
 function M.scope_open()
   return show_scope
 end
 
---- 翻一下「AI 可读的文件」那块，返回翻完的值。
+--- Toggle the "files the AI can read" section; returns the new value.
 function M.toggle_scope_open()
   show_scope = not show_scope
   return show_scope
 end
 
---- 「已关掉的对话」那一块摊开了没有。
+--- Whether the "closed conversations" section is expanded.
 function M.closed_open()
   return show_closed
 end
 
---- 翻一下「已关掉的对话」那块，返回翻完的值。
+--- Toggle the "closed conversations" section; returns the new value.
 function M.toggle_closed_open()
   show_closed = not show_closed
   return show_closed

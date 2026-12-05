@@ -45,8 +45,8 @@ def handle(conn: socket.socket) -> None:
     except OSError:
         pass
     try:
-        # ⚠️ **每次请求都重读**：这样"改一下正文再 curl"就能看出同步生效了，
-        # 不用重启替身。
+        # ⚠️ **Re-read on every request**: this way, "edit the body and curl again" shows the change taking effect immediately,
+        # without restarting the stub.
         text = pathlib.Path(entry).read_text(encoding="utf-8") if entry else "(没给入口)"
     except OSError as e:
         text = f"(读不到入口：{e})"

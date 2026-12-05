@@ -1,97 +1,97 @@
--- AI 助手插件：右侧那一栏里的**一间对话框**。
+-- AI assistant plugin: **a chat dialog** in the right-hand column.
 --
--- 走**任何 OpenAI 兼容的接口**（`POST {base_url}/chat/completions`）：官方 API、
--- 中转站、以及跑在自己机器上的 Ollama / LM Studio 都是同一条路。
--- 密钥和地址由用户自己填，存在 `~/.config/nota/plugin-settings/nota.ai.toml`
--- （明文，见 `docs/12` §插件设置为什么不加密）。
+-- Goes through **any OpenAI-compatible endpoint** (`POST {base_url}/chat/completions`): the official API,
+-- relay services, and Ollama / LM Studio running locally all take the same path.
+-- The key and URL are filled in by the user and stored in `~/.config/nota/plugin-settings/nota.ai.toml`
+-- (plaintext, see `docs/12` §Why plugin settings are not encrypted).
 --
--- ⚠️ 本机服务通常**不需要密钥**，但请求里那个 `authorization` 头 Nota 照发
--- （Ollama 会忽略它）。所以面板上写着"随便填一个"——不填的话插件没法区分
--- "他还没配"和"这个服务不要密钥"。
+-- ⚠️ Local services usually **need no key**, but the `authorization` header is still sent
+-- (Ollama ignores it). That's why the panel says "just put anything in" — if left empty, the plugin can't tell
+-- "not configured yet" apart from "this service needs no key".
 --
--- # 一次对话长什么样（用户 2026-09-24 定的）
+-- # What one conversation looks like (decided by the user 2026-09-24)
 --
--- > 你要让 AI 生成 diff……应该是有一个对话框，然后 AI 可以做出普通文本的回复。
--- > 在末尾用特殊标注写 diff。
+-- > You want the AI to generate a diff... there should be a dialog, and the AI can give a plain-text reply.
+-- > At the end, write the diff with a special marker.
 --
--- 所以每一轮回答都是**两段**：
+-- So every round of reply has **two parts**:
 --
--- 1. **普通文本**（可以直接读的那段话）——画成对话里的一条消息；
--- 2. 需要改文档时，**最末尾**再附一个改动块：用围栏 ````nota-diff` 包起来，
---    `-` 开头的是"原文里要被换掉的那几行"，`+` 开头的是"换上去的新话"。
+-- 1. **Plain text** (the part you can read directly) — rendered as one message in the conversation;
+-- 2. When the document needs changing, a change block is appended **at the very end**: wrapped in a ````nota-diff` fence,
+-- lines starting with `-` are "the lines in the original to be replaced", lines starting with `+` are "the new text to put in".
 --
--- 界面上画成一块 `kind = "diff"` 的内容块（宿主只负责画，不认识"改动块"这个概念）。
--- **解析与应用走宿主的 `nota.diff`**（`src-tauri/src/lua/api/diff.rs`）：
--- 那份格式不是 AI 专有的，而且它是唯一会改坏文档的地方，得能拿 Rust 单元测试钉住。
--- 契约见 `docs/13-lua-api.md` §「AI 改动块」——那是全局那份。
+-- In the UI it's drawn as a `kind = "diff"` content block (the host only draws it; it doesn't know the concept of a "change block").
+-- **Parsing and applying go through the host's `nota.diff`** (`src-tauri/src/lua/api/diff.rs`):
+-- that format isn't AI-specific, and it's the only place that can corrupt the document, so it must be pinned down with Rust unit tests.
+-- The contract is in `docs/13-lua-api.md` §"AI change block" — the global one.
 --
--- # ⚠️ 一条设计原则：**AI 的输出不许直接落进文档**
+-- # ⚠️ One design principle: **AI output must never land in the document directly**
 --
--- 从第一版起就没变过，现在更硬：改动**先解析成一份待应用的清单**，在面板上
--- 画成一块 diff，用户点「应用改动」才 `set_text`。理由很实在——模型会犯错，
--- 而"文档被悄悄改掉、用户按了 Ctrl+Z 才发现"是最坏的一种错。
+-- Unchanged since v1, and now stricter: changes are **first parsed into a pending list**, drawn on the panel
+-- as a diff, and only applied via `set_text` when the user clicks "Apply changes". The reason is practical — models make mistakes,
+-- and "the document was silently changed and the user only finds out after pressing Ctrl+Z" is the worst kind of error.
 --
--- 另一条同样重要：**改动是按"逐字找到那几行"应用的**（`nota.diff.apply`），
--- 不是"从头覆盖整篇"。所以应用失败时文档**一个字都没动**，只会报"没找到"。
--- 这比"改了一半"好得多。
+-- Equally important: **changes are applied by "finding those lines verbatim"** (`nota.diff.apply`),
+-- not by "overwriting the whole document from the top". So when applying fails, the document **is not touched at all** — it just reports "not found".
+-- That's far better than "half applied".
 --
--- # 多对话（2026-10-04 按第 57 / 61 项改过）
+-- # Multiple conversations (revised 2026-10-04 per items 57 / 61)
 --
--- 面板**最上面**是切换器：可以开新的、切回去、**关掉**（从上下文里拿掉，
--- 还能再打开）、**删除**（记录扔掉——两件事，两个按钮）。每个对话有自己
--- 的消息历史、待应用的改动、以及「AI 可读的文件」那一份范围。
+-- **At the top** of the panel is a switcher: open a new one, switch back, **close** (remove from context,
+-- can be reopened), **delete** (discard the record — two things, two buttons). Each conversation has its own
+-- message history, pending changes, and its own "files the AI can read" scope.
 --
--- ⚠️ **对话会落盘**了（第 57 项）：存在 `nota.data` 那个属于本插件的角落里的
--- `chats.txt`（自定的行格式，见 `store.lua` 文件头）。关掉应用再打开还在。
--- ⚠️ **待应用的改动不存**——它是一份等着点头的临时状态，而它的 `-` 行必须与
--- 此刻的文档逐字一致（理由见 `store.lua` 文件头）。
+-- ⚠️ **Conversations are now persisted** (item 57): stored in the plugin's own corner at `nota.data`,
+-- `chats.txt` (a custom line format, see the `store.lua` file header). They survive closing and reopening the app.
+-- ⚠️ **Pending changes are not persisted** — they're temporary state awaiting approval, and their `-` lines must match
+-- the current document verbatim (reason in the `store.lua` file header).
 --
--- ⚠️ 调用这几个命令**会占住一个后台线程**（HTTP 是阻塞的，见
--- `src-tauri/src/lua/api/http.rs` 文件头），界面不会冻住，但一次生成要等几秒到
--- 几十秒。**没有做流式**——那是另一件事，记在 `docs/07`。
+-- ⚠️ Calling these commands **occupies a background thread** (HTTP is blocking, see
+-- the `src-tauri/src/lua/api/http.rs` file header). The UI won't freeze, but one generation takes seconds to
+-- tens of seconds. **No streaming** — that's a separate matter, noted in `docs/07`.
 --
--- ⚠️⚠️ **变量名一律用 ASCII，中文只许出现在注释和字符串里。**
--- 这一条不是风格问题：Lua 的标识符只认 `[A-Za-z_][A-Za-z0-9_]*`
---（`lislalpha` 用的是 C 的 `isalpha`，`local 键 = 1` 里那几个 UTF-8 字节在任何
--- locale 下都不算字母），写成 `local 键_密钥 = …` 是**语法错误**，
--- 整份插件加载失败、面板和菜单一起消失。
--- 而 Lua 报的话是 `<name> expected near '<\233>'`——看到那句很难想到是名字的问题。
--- `src-tauri/src/lua/mod.rs::内置插件都能被_lua_编译` 把这条钉住了。
+-- ⚠️⚠️ **Variable names must be ASCII; Chinese is only allowed in comments and strings.**
+-- This isn't a style issue: Lua identifiers only accept `[A-Za-z_][A-Za-z0-9_]*`
+-- (`lislalpha` uses C's `isalpha`; those UTF-8 bytes in `local 键 = 1` are not letters under any
+-- locale), so writing `local 键_密钥 = …` is a **syntax error**,
+-- the whole plugin fails to load, and the panel and menu disappear together.
+-- And Lua reports `<name> expected near '<\233>'` — seeing that, it's hard to think the name is the problem.
+-- `src-tauri/src/lua/mod.rs::内置插件都能被_lua_编译` pins this down.
 --
--- # ⚠️ 2026-09-29 起按功能拆成了好几份
+-- # ⚠️ Since 2026-09-29, split into several files by feature
 --
--- 这个文件当时 997 行，离 `docs/09` §4 那条 1000 行的硬线只剩三行——一个字都加不
--- 进去了。用户这一轮给的新尺子是「不要每个代码文件都 1000 行，998 行这样，要宽松
--- 一些。比如 300、500、800 这样。根据功能拆分」，于是按**职责**分了家：
+-- This file was 997 lines then, only three lines from the hard 1000-line limit in `docs/09` §4 — not a single character more could
+-- fit. The user's new rule this round was "don't make every code file 1000 lines, 998 lines like that, be more lenient
+-- some. e.g. 300, 500, 800. Split by feature", so we split by **responsibility**:
 --
--- | 文件 | 管什么 |
+-- | File | Responsibility |
 -- |---|---|
--- | `util.lua` | 公共词汇：设置项的键与默认值 ＋ `read_setting` / `join_url` / `cut` / `len` / `trim` / `clean_error` / `now_ms` |
--- | `request.lua` | **发一次请求**（2026-10-04 加，第 58 项）：整段/流式两条路、解回包 |
--- | `chat.lua` | 对话那一半：状态（`chats` / `cur` / `next_id`）＋ 组消息 ＋ 改动块 ＋ 几条改状态的命令体 |
--- | `store.lua` | 对话落盘（2026-10-04 加，第 57 项）：`nota.data` 里一份自定的行格式 |
--- | `scope.lua` | 「AI 可读的文件」（2026-10-04 加，第 61 项 (c)） |
--- | `panel.lua` | 把上面那几份画成右侧栏那一列内容块（**只读**，一个字节都不改） |
--- | **本文件** | 插件外壳：`on_load` / `nota.command.register` / 菜单与面板声明 |
+-- | `util.lua` | Shared vocabulary: setting keys and defaults + `read_setting` / `join_url` / `cut` / `len` / `trim` / `clean_error` / `now_ms` |
+-- | `request.lua` | **Send one request** (added 2026-10-04, item 58): both whole-response and streaming paths, response parsing |
+-- | `chat.lua` | The conversation half: state (`chats` / `cur` / `next_id`) + message assembly + change blocks + several state-changing command bodies |
+-- | `store.lua` | Conversation persistence (added 2026-10-04, item 57): a custom line format in `nota.data` |
+-- | `scope.lua` | "Files the AI can read" (added 2026-10-04, item 61 (c)) |
+-- | `panel.lua` | Renders the above as content blocks in the right-hand column (**read-only**, doesn't change a single byte) |
+-- | **This file** | Plugin shell: `on_load` / `nota.command.register` / menu and panel declarations |
 --
--- ⚠️ 分家的线是「**谁只读、谁改东西**」、「**谁要碰网络**」、「**谁碰 HTTP**」，
--- 不是按行数从中间切一刀。⚠️ 依赖方向**始终单向**：
--- `chat` → `request` → `util`，`panel` → `util`；没有反向的边。
+-- ⚠️ The split line is "**who is read-only, who mutates**", "**who touches the network**", "**who touches HTTP**",
+-- not a cut down the middle by line count. ⚠️ Dependency direction is **always one-way**:
+-- `chat` → `request` → `util`, `panel` → `util`; no reverse edges.
 --
--- ⚠️⚠️ **每个模块各有一份自己的 `T`**，都必须由下面 `on_load` 里那几句
--- `bind_text(T)` 接上（这是 `require` 那条路上的通用规律，写在 `docs/12` §5.9）。
--- 少了哪一句**都不会报错**，只是那一块里的英文在中文界面上不翻——差异那几块
--- 在 `plugins/git/diff.lua` 上已经踩过一次同样的坑。**加了模块就要加一句**，
--- 这是这一族里最容易漏的一件事。
+-- ⚠️⚠️ **Each module has its own `T`**, and each must be wired up by the `on_load` lines below
+-- via `bind_text(T)` (a general rule on the `require` path, written in `docs/12` §5.9).
+-- Missing any one line **raises no error**; the English in that block just isn't translated in the Chinese UI — the diff blocks
+-- already hit the same pitfall on `plugins/git/diff.lua`. **Adding a module means adding a line**,
+-- this is the easiest thing to miss in this family.
 
 local M = {}
 
--- ── 转接 ──────────────────────────────────────────────────────────────────
+-- ── Wiring ──────────────────────────────────────────────────────────────────
 --
--- ⚠️ 下面这三个 `require` 走的是宿主那套**插件多文件**机制（`docs/12` §5.9）：
--- 只能 require 本插件目录里的 `.lua`，模块名不带 `.lua`、不带路径。
--- ⚠️ `require` 的结果**取一次就够**：模块只求值一次，后面再来拿的是同一张表
---（`docs/12` §5.9 那条"只求值一次"）。
+-- ⚠️ The three `require` below use the host's **multi-file plugin** mechanism (`docs/12` §5.9):
+-- can only require `.lua` in this plugin's directory; module names carry no `.lua` and no path.
+-- ⚠️ `require`'s result **only needs to be fetched once**: the module is evaluated once, later fetches get the same table
+-- (the "evaluated only once" rule in `docs/12` §5.9).
 
 local util = require("util")
 local request = require("request")
@@ -101,24 +101,24 @@ local scope = require("scope")
 local panel = require("panel")
 local personas = require("personas")
 
--- ── 文案 ──────────────────────────────────────────────────────────────────
--- `T("原句")` 取译文（**键就是原文**，表在 `lang/`）。⚠️ **原文是英语**
---（2026-09-28 起），译文进 `lang/zh-CN.toml`；规矩见 `docs/13` §nota.i18n。
--- ⚠️ `T` 在 `on_load` 里重新绑一次（`nota` 到那时才到手）；译文里的 `%` 写成 `%%`。
--- ⚠️（这里从前还跟着一句「这个文件贴着 1000 行上限，所以注释比另两个插件短」——
--- 2026-09-29 拆成四份之后不成立了，见文件头。其余三份各有自己的一份 `T`。）
+-- ── Text ──────────────────────────────────────────────────────────────────
+-- `T("原句")` fetches translations (**the key is the source text**, table in `lang/`). ⚠️ **Source text is English**
+-- (since 2026-09-28), translations go into `lang/zh-CN.toml`; rules in `docs/13` §nota.i18n.
+-- ⚠️ `T` is rebound once in `on_load` (`nota` only arrives by then); `%` in translations is written as `%%`.
+-- ⚠️ (There used to be a line here saying "this file is near the 1000-line limit, so comments are shorter than the other two plugins" —
+-- that no longer holds after the 2026-09-29 split into four files, see the file header. The other three each have their own `T`.)
 local T = function(s) return s end
 
--- ── 生命周期 ──────────────────────────────────────────────────────────────
+-- ── Lifecycle ──────────────────────────────────────────────────────────────
 
--- ⚠️ **这里从前有个 `save_setting`**（写 `api_key` / `base_url` / `model` /
--- `scope_chars`，并弹一句"%s 已保存"）。2026-10-10 那五格设置整块搬去了
--- 「设置 → 拓展」——写值的是**宿主**（`nota_plugin_setting_set`），插件这一侧
--- 只读不写，于是这个函数连同它的五条命令一起没了（见 `panel.lua` 顶上那段）。
--- 插件仍然可以写自己那份设置（`nota.settings`），只是今天没用它的地方。
+-- ⚠️ **There used to be a `save_setting` here** (wrote `api_key` / `base_url` / `model` /
+-- `scope_chars`, and showed "%s saved"). On 2026-10-10 those five settings moved wholesale to
+-- "Settings → Extensions" — the **host** writes the values (`nota_plugin_setting_set`), and the plugin side
+-- is read-only, so this function and its five commands are gone (see the top of `panel.lua`).
+-- The plugin can still write its own settings (`nota.settings`), it's just unused today.
 
 function M.on_load(nota)
-  -- ⚠️ **第一件事**:把文案接上宿主给的这张表（见上面 `local T` 那段）。
+  -- ⚠️ **First thing**: wire up the text with the table the host provides (see the `local T` section above).
   T = function(fmt, ...)
     local s = nota.i18n and nota.i18n.text(fmt) or nil
     s = s or fmt
@@ -128,8 +128,8 @@ function M.on_load(nota)
     return s
   end
 
-  -- ⚠️ **第二件事**：把这个 `T` 分给另外几个模块（它们各有一份自己的 `T`）。
-  -- 少一句的症状写在文件头：不报错，只是那几块里的英文不翻。
+  -- ⚠️ **Second thing**: hand this `T` to the other modules (each has its own `T`).
+  -- The symptom of a missing line is in the file header: no error, just untranslated English in those blocks.
   util.bind_text(T)
   request.bind_text(T)
   chat.bind_text(T)
@@ -139,33 +139,33 @@ function M.on_load(nota)
   personas.bind_text(T)
   personas.migrate(nota)
 
-  -- ⚠️ **第三件事**：把上次那几段对话读回来（第 57 项）。
-  -- 顺序要紧：**必须在 `bind_text` 之后、`register_panel` 之前**——面板第一次
-  -- 拉内容时那份记录得已经在手里了，否则用户会看见一个空栏闪一下再填上。
-  -- ⚠️ 读不到 / 读不懂**不报错**（第一次用这个插件时那个文件本来就不存在，
-  -- 那不是故障），保持开局那一个空对话，见 `chat.load`。
+  -- ⚠️ **Third thing**: read back the conversations from last time (item 57).
+  -- Order matters: **must be after `bind_text` and before `register_panel`** — the record must already be in hand
+  -- when the panel first pulls content, otherwise the user sees an empty column flash and then fill in.
+  -- ⚠️ Failing to read / parse **raises no error** (on first use of this plugin the file doesn't exist,
+  -- that's not a fault), keep the single empty conversation from startup, see `chat.load`.
   chat.load(nota)
 
-  -- 每个预设一条命令。用循环而不是抄五遍——抄五遍的版本一定会有一处名字
-  -- 或提示词写错，而那种错只有点下去才发现。
+  -- One command per preset. Use a loop instead of copying five times — a copied-five-times version will surely have one name
+  -- or prompt wrong, and that kind of error is only found after clicking.
   for _, id in ipairs(chat.preset_order()) do
-    -- ⚠️ 循环变量必须**当场捕获**到 `local`：Lua 的数值 for 每轮虽然换了值，
-    -- 但闭包捕获的是同一个名字——不 `local` 一份的话，五个命令会全部指向
-    -- 最后一个预设。这类错不报错，只是"点润色出来的是翻译"。
+    -- ⚠️ The loop variable must be **captured on the spot** into `local`: Lua's numeric for changes value each round,
+    -- but the closure captures the same name — without `local` a copy, all five commands point to
+    -- the last preset. This kind of error raises no error, just "clicking polish gives you translation".
     local captured = id
     nota.command.register(captured, function()
       return chat.run_preset(nota, captured)
     end)
   end
 
-  --- 用户在面板里敲的一句话。`args.text` 是输入框里的内容。
+  --- A sentence the user types in the panel. `args.text` is the content of the input box.
   nota.command.register("send", function(args)
     local text = args and args.text
     if type(text) ~= "string" or util.trim(text) == "" then
       return { ok = false, error = T("Nothing to send") }
     end
-    -- ⚠️ 一个开着的对话都没有是**合法状态**（用户可以把它们全关掉），
-    -- 那时 `chat.current()` 给 `nil`——`chat.send` 自己会说一句。
+    -- ⚠️ Having no open conversation is a **legal state** (the user can close them all),
+    -- then `chat.current()` returns `nil` — `chat.send` says something itself.
     return chat.send(nota, chat.current(), util.trim(text))
   end)
 
@@ -233,78 +233,78 @@ function M.on_load(nota)
     nota.ui.refresh("ai")
   end)
 
-  --- 开一个新对话，并切过去。
-  --- ⚠️ 本体在 `chat.lua`（它管着 `chats` / `cur` / `next_id` 那三本账）。
+  --- Open a new conversation and switch to it.
+  --- ⚠️ The real implementation is in `chat.lua` (it manages the three ledgers `chats` / `cur` / `next_id`).
   nota.command.register("new_chat", function()
     return chat.new_chat(nota)
   end)
 
-  --- 切到某个对话。`args.id` 是编号（`panel.lua` 的对话清单里发出的那个）。
+  --- Switch to a conversation. `args.id` is the id (the one emitted in `panel.lua`'s conversation list).
   nota.command.register("switch_chat", function(args)
     return chat.switch_chat(nota, args and args.id)
   end)
 
-  --- **关闭**一个对话：从上下文里拿掉，记录留着，随时能再打开（第 61 项 (b)）。
+  --- **Close** a conversation: remove from context, keep the record, can reopen anytime (item 61 (b)).
   ---
-  --- ⚠️ `args.id` **可选**（2026-10-10 起）：上方标签页里每一颗右边那颗小叉点的
-  --- 是**那一颗**（可能是当前这个，也可能不是）。不给就是"关当前这个"——
-  --- 菜单那条路一直是不给的。
+  --- ⚠️ `args.id` is **optional** (since 2026-10-10): the small × to the right of each tab above
+  --- is **that one** (may or may not be the current one). Omitted means "close the current one" —
+  --- the menu path never passes it.
   nota.command.register("close_chat", function(args)
     return chat.close_chat(nota, args and args.id)
   end)
 
-  --- 重新打开一个关着的对话。`args.id` 同上。
+  --- Reopen a closed conversation. `args.id` same as above.
   nota.command.register("reopen_chat", function(args)
     return chat.reopen_chat(nota, args and args.id)
   end)
 
-  --- 删掉一个对话（`args.id` 不给就是当前那个）。
-  --- ⚠️ 只剩一个时**不删而是清空**：一个对话都没有的界面很难用（清单空着，
-  --- 用户得先点一下"新建"），而"这是最后一段记录"这个场合里，清空与删除
-  --- 对用户是同一件事。那条判据在 `chat.lua` 里。
+  --- Delete a conversation (`args.id` omitted means the current one).
+  --- ⚠️ When only one is left, **clear instead of delete**: a UI with no conversations is hard to use (empty list,
+  --- the user has to click "New" first), and in the "this is the last record" case, clearing and deleting
+  --- are the same thing to the user. That criterion is in `chat.lua`.
   nota.command.register("del_chat", function(args)
     return chat.drop_chat(nota, args and args.id)
   end)
 
-  --- 把某一条消息展开 / 收起（第 59 项）。`args.i` 是消息在对话里的**下标**。
+  --- Expand / collapse a message (item 59). `args.i` is the message's **index** in the conversation.
   nota.command.register("expand_msg", function(args)
     return chat.toggle_expanded(nota, chat.current(), args and args.i)
   end)
 
-  --- 把「AI 可读的文件」挂上 / 摘下（第 61 项 (c)）。`args.path` 是工作区里的相对路径。
+  --- Attach / detach "files the AI can read" (item 61 (c)). `args.path` is the relative path in the workspace.
   nota.command.register("toggle_scope", function(args)
     return chat.toggle_scope(nota, args and args.path)
   end)
 
-  --- 把最后一条回答丢掉、拿上一条用户消息重问一次（2026-10-10 加）。
+  --- Discard the last reply and re-ask with the previous user message (added 2026-10-10).
   ---
-  --- ⚠️ 面板上那颗「重试」挂在**最后一条 AI 回答**底下（`panel.lua`），
-  --- 判据与理由写在 `chat.lua::retry_last` 那段。
+  --- ⚠️ The "Retry" button on the panel sits under the **last AI reply** (`panel.lua`),
+  --- the criterion and reasoning are in the `chat.lua::retry_last` section.
   nota.command.register("retry_last", function()
     return chat.retry_last(nota)
   end)
 
-  --- 摊开 / 收起「AI 可读的文件」那一块（**只改显示，一个字都不改**）。
-  --- ⚠️ 状态在 `panel.lua` 里（那两块是它画的），这里只转一下手——
-  --- 与 git 插件那条 `toggle_graph` 同一条口径（`docs/12` §5.9）。
+  --- Expand / collapse the "files the AI can read" block (**display only, doesn't change a single character**).
+  --- ⚠️ State is in `panel.lua` (those two blocks are drawn by it), here we just forward —
+  --- same approach as the git plugin's `toggle_graph` (`docs/12` §5.9).
   nota.command.register("toggle_scope_view", function()
     panel.toggle_scope_open()
     nota.ui.refresh()
     return { ok = true }
   end)
 
-  --- 摊开 / 收起「已关掉的对话」那一块。同上。
+  --- Expand / collapse the "closed conversations" block. Same as above.
   nota.command.register("toggle_closed_view", function()
     panel.toggle_closed_open()
     nota.ui.refresh()
     return { ok = true }
   end)
 
-  --- 把待应用的改动写进文档。
+  --- Write the pending changes into the document.
   ---
-  --- ⚠️ **这条命令只该由用户点确认触发。** 别的地方（比如"生成完顺手调一下"）
-  --- 调它，就等于绕过了那道确认。所以它只有一处调用者：`panel.lua` 里那两颗
-  --- 按钮（`kind = "buttons"`），外加编辑区那份预览上的「应用改动」。
+  --- ⚠️ **This command should only be triggered by the user clicking confirm.** Calling it from elsewhere (e.g. "call it after generation")
+  --- bypasses that confirmation. So it has only one caller: the two buttons in `panel.lua`
+  --- (`kind = "buttons"`), plus "Apply changes" on the preview in the editor.
   nota.command.register("apply_patch", function()
     local result = chat.apply_patch(nota)
     if not result.ok then
@@ -313,53 +313,53 @@ function M.on_load(nota)
     return result
   end)
 
-  --- 丢掉待应用的改动（**不动文档**）。
+  --- Discard the pending changes (**doesn't touch the document**).
   nota.command.register("discard_patch", function()
     return chat.discard_patch(nota)
   end)
 
-  --- 把改动**就地面在正文上**（右侧栏那一份上的「在编辑区看」）。
+  --- Show the changes **in place on the body text** ("View in editor" on the right-hand column).
   ---
-  --- 用户 2026-09-25 要的是"直接在编辑区域预览"，2026-09-26 又把这个要求
-  --- 说死了一遍：「我的想法是直接将内容嵌入编辑区域……直接作用于编辑区域，
-  --- 而不是开一个独立界面」。所以这里走 `nota.ui.review_diff`：正文**一个字
-  --- 都不动**，被删的那些划掉、新增的那些以绿框插在原位；顶上那颗开关在
-  --- "改动对比"与"改后效果"之间切（切的是画法，不重算）。
+  --- The user asked on 2026-09-25 for "preview directly in the editor area", and on 2026-09-26 restated
+  --- it firmly: "my idea is to embed the content directly in the editor area... act directly on the editor area,
+  --- not open a separate UI". So this goes through `nota.ui.review_diff`: the body text **is not changed
+  --- at all**, deleted parts are struck through, added parts are inserted in place with a green box; the toggle at the top switches
+  --- between "change comparison" and "result after change" (switches the rendering, doesn't recompute).
   ---
-  --- ⚠️ 用户按 Esc / 点「收起预览」**不经过这里**：收起来是前端直接做的
-  --- （`bridge/ipc.ts::reviewClose`）——插件可能正卡在一次慢调用里。
+  --- ⚠️ The user pressing Esc / clicking "Collapse preview" **doesn't go through here**: collapsing is done directly by the frontend
+  --- (`bridge/ipc.ts::reviewClose`) — the plugin might be stuck in a slow call.
   nota.command.register("review_patch", function()
     local text, err = chat.patched_text(nota)
     if not text then
-      -- 改动没了 / 打不出来：**明说一句**，不是摊一块空白（用户是看着一块
-      -- "改动"点进来的，什么都不发生会以为坏了）。
+      -- Changes gone / can't render: **say so explicitly**, don't show a blank block (the user clicked in looking at a
+      -- "change" block; nothing happening makes them think it's broken).
       nota.ui.notify(err, "warn")
       return { ok = false, error = err }
     end
     nota.ui.review_diff({
       title = T("Change preview"),
       text = text,
-      -- 与右侧栏那两颗按钮**同两条命令**：接受就是 `apply_patch`（一笔编辑，
-      -- Ctrl+Z 退得回来），放弃就是 `discard_patch`。两处的命令一样，就
-      -- 不会出现"在这一处按接受和那一处按接受做的事不一样"。
+      -- **Same two commands** as the two buttons on the right-hand column: accept is `apply_patch` (one edit,
+      -- Ctrl+Z can undo it), discard is `discard_patch`. Same commands in both places, so
+      -- "accept here does something different from accept there" can't happen.
       accept = { label = T("Apply changes"), command = "apply_patch" },
       reject = { label = T("Discard changes"), command = "discard_patch" },
     })
     return { ok = true }
   end)
 
-  -- ⚠️ **这里原本还有五条命令**：`set_key` / `set_base` / `set_model` /
-  -- `set_scope` / `toggle_stream`。2026-10-10 那五格设置搬进「设置 → 拓展」
-  -- 之后，写值的是宿主的命令（`nota_plugin_setting_set`），插件这边**只读**。
-  -- 删掉它们不是"少了几条能调的命令"，而是**把设置这件事的写入口收成一个**
-  -- ——两个写者并存时，"界面显示的值"与"插件读到的值"迟早会错开一拍。
+  -- ⚠️ **There used to be five commands here**: `set_key` / `set_base` / `set_model` /
+  -- `set_scope` / `toggle_stream`. After those five settings moved into "Settings → Extensions" on 2026-10-10,
+  -- the host's command writes the values (`nota_plugin_setting_set`), and the plugin side is **read-only**.
+  -- Deleting them isn't "a few callable commands fewer", it's **consolidating the write entry point for settings into one**
+  -- — with two writers coexisting, "the value shown in the UI" and "the value the plugin reads" will eventually drift apart.
 
-  -- ── 界面贡献 ────────────────────────────────────────────────────────────
-  -- `location` 现在可以省（默认就是 `right`），写出来是为了让人一眼看到。
-  -- 旧值是 `"sidebar"`，那时插件装在左侧栏第三页；那一页 2026-09-22 搬到了右边。
+  -- ── UI contribution ────────────────────────────────────────────────────────────
+  -- `location` can now be omitted (defaults to `right`), written out so it's visible at a glance.
+  -- The old value was `"sidebar"`, when the plugin was on the third page of the left sidebar; that page moved to the right on 2026-09-22.
   --
-  -- ⚠️ 2026-09-24 起右侧栏是**一页签一个插件**（用户要求"两个拓展不能同时占用"），
-  -- 所以这一页打开时是独占的——见 `docs/04` §右侧栏。
+  -- ⚠️ Since 2026-09-24 the right sidebar is **one tab per plugin** (the user required "two extensions can't occupy it at the same time"),
+  -- so this page is exclusive when open — see `docs/04` §Right sidebar.
   nota.ui.register_panel({
     id = "ai",
     title = "AI",
@@ -369,19 +369,19 @@ function M.on_load(nota)
     end,
   })
 
-  -- ⚠️ 2026-09-26 起这里**不再注册"编辑区那一份"面板**（`location = "main"`）。
+  -- ⚠️ Since 2026-09-26 this **no longer registers the "editor-area" panel** (`location = "main"`).
   --
-  -- 原先编辑区里的改动预览是"把 `review` 面板整个摊过去"，正文让位——用户
-  -- 否掉了那个形态（「直接作用于编辑区域，而不是开一个独立界面」）。现在走
-  -- 上面那条 `review_patch` → `nota.ui.review_diff`：画在正文身上，不需要面板。
+  -- The change preview in the editor used to be "spread the whole `review` panel over", with the body text yielding — the user
+  -- rejected that form ("act directly on the editor area, not open a separate UI"). Now it goes through
+  -- the `review_patch` → `nota.ui.review_diff` above: drawn on the body text itself, no panel needed.
   --
-  -- 少一份面板不是损失：`register_panel` 那一份存在的唯一理由就是被摊开，
-  -- 而摊开这件事现在由宿主直接做了（那正是"不另开界面"的字面意思）。
-  -- `nota.ui.review(面板)` 这条 API 仍在（git 那份差异还在用它，
-  -- 见 `plugins/git/main.lua`）。
+  -- Losing a panel isn't a loss: the only reason the `register_panel` panel existed was to be spread open,
+  -- and spreading open is now done directly by the host (that's exactly what "no separate UI" means).
+  -- The `nota.ui.review(面板)` API still exists (the git diff still uses it,
+  -- see `plugins/git/main.lua`).
 
-  -- 预设都进菜单。⚠️ **菜单和面板上的按钮要对得上**：只在面板里放两个、
-  -- 菜单里放三个，用户就得记住"哪个功能在哪儿"，而这种记性没人愿意花。
+  -- All presets go into the menu. ⚠️ **Menu and panel buttons must match**: putting only two in the panel
+  -- and three in the menu makes the user remember "which feature is where", and nobody wants to spend that memory.
   for _, id in ipairs(chat.preset_order()) do
     nota.ui.register_menu({ label = T(chat.preset(id).label), command = id, menu = "plugins" })
   end
@@ -389,11 +389,11 @@ function M.on_load(nota)
 end
 
 function M.on_unload()
-  -- ⚠️ **密钥和地址留在设置文件里**（`nota.settings` 每次 `set` 就落盘了），
-  -- 不在这里清。卸载插件不该把用户填的东西一起扔了——那是"装回来还得重填"。
-  -- ⚠️ 对话也一样（2026-10-04 起它落盘了，见 `store.lua`）：**这里什么都不做**。
-  -- 卸载一个插件不该顺手删掉用户的聊天记录，那份记录在
-  -- `~/.local/share/nota/plugin-data/nota.ai/chats.txt`，用户想要就自己删。
+  -- ⚠️ **Key and URL stay in the settings file** (`nota.settings` persists on every `set`),
+  -- not cleared here. Uninstalling a plugin shouldn't throw away what the user filled in — that's "have to re-enter after reinstalling".
+  -- ⚠️ Same for conversations (persisted since 2026-10-04, see `store.lua`): **do nothing here**.
+  -- Uninstalling a plugin shouldn't casually delete the user's chat history; that record is in
+  -- `~/.local/share/nota/plugin-data/nota.ai/chats.txt`, the user can delete it themselves if they want.
 end
 
 return M

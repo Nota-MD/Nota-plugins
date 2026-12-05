@@ -1,45 +1,45 @@
 --
--- 写作统计的**长期那本账**（2026-09-27 从 `main.lua` 拆出来，热力图要的）。
+-- Long-term writing statistics ledger (split from `main.lua` on 2026-09-27; needed by the heatmap).
 --
--- 拆它的理由与 `ticks.lua` 那条同源，但更硬：**行数**。`main.lua` 加上这一段之后
--- 是 1117 行，而本仓 `.lua` 的硬上限是 1000（`docs/09` §4）。这一块又刚好是能整块
--- 搬走的一截——它不碰状态，只要有人把账本与"此刻"递进来（下面那两个参数）。
+-- Reason for the split is the same as `ticks.lua`, but more pressing: **line count**. With this section added, `main.lua`
+-- is 1117 lines, while this repo's hard limit for `.lua` is 1000 (`docs/09` §4). This block also happens to be a chunk that can be moved
+-- out wholesale — it touches no state; it only needs the ledger and "now" passed in (the two parameters below).
 --
--- 它把 `days` 那本账**压成发得出去的样子**：一格一天的那串记录（`days` 字段，
--- 格式由宿主定，理由见 `src/ui/heatmap.ts` 头上——宿主对"一层里的项数"有 200 的
--- 上限，一天一项地发根本发不出去），加上三个数（总字数 / 有字天数 / 单日最多）。
+-- It **compresses the `days` ledger into a sendable form**: the one-cell-per-day record series (`days` field,
+-- format determined by the host, see `src/ui/heatmap.ts` header — the host has a limit of 200
+-- items per layer, so one item per day can't be sent at all), plus three numbers (total chars / days with writing / max in a single day).
 --
--- ⚠️ 窗口（铺几周、从哪天到哪天）**在这里定**，宿主照单全收：宿主只认 `weeks` 与
--- `to`，它不认识"有账以来"。所以面板那一块与分享图那张卡用的是**同一份**窗口与
--- 同一份数——两处各算一次的话，同一屏上会出现两个不一样的总字数。
+-- ⚠️ The window (how many weeks, from which day to which day) is **decided here**; the host takes it as-is: the host only recognizes `weeks` and
+-- `to`; it has no concept of "since the ledger began". So the panel and the share-image card use the **same** window and
+-- the same numbers — computing each separately would show two different total char counts on the same screen.
 --
--- ⚠️⚠️ **变量名一律用 ASCII**（同 `main.lua` 顶上那一条）：Lua 的标识符不许有非
--- ASCII 字符，写了是语法错误，症状是整份插件加载失败。
+-- ⚠️⚠️ **Variable names must be ASCII** (same as the rule at the top of `main.lua`): Lua identifiers may not contain non-
+-- ASCII characters; doing so is a syntax error, and the symptom is the entire plugin failing to load.
 --
--- 它**不认识 `nota`**：账本与"此刻"由 `main.lua` 递进来（`days` / `nowinfo`），
--- 译文那一侧晚一步（`bind_text`，与 `ticks.lua` 同一套）。
+-- It **does not know `nota`**: the ledger and "now" are passed in by `main.lua` (`days` / `nowinfo`),
+-- the translation side lags one step behind (`bind_text`, same scheme as `ticks.lua`).
 
 local ticks = require("ticks")
 
 local M = {}
 
---- 文案取用器。默认原样返回——模块级的字符串本来就不该等 `nota`。
+--- Text accessor. Returns input as-is by default — module-level strings shouldn't wait on `nota`.
 local T = function(s) return s end
 
---- 把真取用器接进来。`main.lua` 在 `on_load` 里调。
+--- Wire in the real accessor. `main.lua` is called in `on_load`.
 function M.bind_text(f)
   T = f
 end
 
---- 长期那本账最多铺几列（半年）／最少几列（两个月）。
--- ⚠️ 下限 8 与宿主那边夹的一样（`ui/heatmap.ts`）：账本刚开张时铺满半年，图上
--- 只有孤零零两格有颜色——那不是"长期数据"，那是把两个月的数据摊在半年里。
+--- Max columns for the long-term ledger (half a year) / min columns (two months).
+-- ⚠️ The lower bound of 8 matches the host's clamp (`ui/heatmap.ts`): when the ledger has just started, spreading over half a year leaves only
+-- two lonely colored cells on the chart — that's not "long-term data", that's two months of data spread over half a year.
 local WEEKS_MAX = 26
 local WEEKS_MIN = 8
 
---- 长期那本账里要铺几列：从**第一条有字的记录**那一周，到今天这一周。
--- ⚠️ 按"周一对周一"数，不按天数除 7：宿主那边一列就是一周（周一到周日），
--- 拿天数除会在跨周的那几列上多算一列出来。
+--- How many columns to spread in the long-term ledger: from the week of the **first record with writing** to the current week.
+-- ⚠️ Count by "Monday to Monday", not by dividing days by 7: on the host side one column is one week (Monday to Sunday);
+-- dividing by days would add an extra column on weeks that straddle the boundary.
 function M.weeks(days, today_n)
   local first_n = nil
   for ymd, r in pairs(days) do
@@ -63,9 +63,9 @@ function M.weeks(days, today_n)
   return w
 end
 
---- 长期那本账的窗口与三个数。拿不到日期就是 `nil`（那时整套长期都不出现）。
--- ⚠️ 一天都没写（`days == 0`）时**照样返回**——"这本账开了 12 周，一个字没写"是
--- 事实，只是调用方据此不画那一块（见 `panel_content`）。
+--- Window and three numbers for the long-term ledger. If the date is unavailable, returns `nil` (in which case the whole long-term section is hidden).
+-- ⚠️ **Still returns** when nothing was written on any day (`days == 0`) — "this ledger has been open 12 weeks, not a single word written" is
+-- a fact; the caller just doesn't draw that block based on it (see `panel_content`).
 function M.stats(days, tinfo)
   if not tinfo or not tinfo.ymd or tinfo.ymd == "" then
     return nil
@@ -75,14 +75,14 @@ function M.stats(days, tinfo)
     return nil
   end
   local weeks = M.weeks(days, today_n)
-  -- 窗口的第一天 = 今天这一周的周一，往前数 `weeks - 1` 周（与宿主铺格子的起点同源）。
+  -- First day of the window = Monday of the current week, counting back `weeks - 1` weeks (same origin as the host's cell layout).
   local from_n = ticks.monday_of(today_n) - (weeks - 1) * 7
 
   local total, held, peak = 0, 0, 0
   for ymd, r in pairs(days) do
     local n = ticks.ymd_number(ymd)
-    -- ⚠️ 窗口外的记录**不掺和**：账本里留着的 400 天比窗口长，全算进来那个"总字数"
-    -- 就与图上画的对不上了（图上只画窗口里那些天）。
+    -- ⚠️ Records outside the window **are excluded**: the 400 days kept in the ledger are longer than the window; including them all would make the "total chars"
+    -- not match what's drawn on the chart (the chart only draws the days in the window).
     if n and n >= from_n and n <= today_n then
       local c = r.words or 0
       total = total + c
@@ -103,16 +103,16 @@ function M.stats(days, tinfo)
     total = total,
     days = held,
     max = peak,
-    -- 日均按"**有字**的那些天"平均，不按窗口天数：分母是 182 的话，一个只在周末写
-    -- 的人会被算成每天 30 字，而他的真实节奏是"周末一天 400 字"。
+    -- Daily average is over "**days with writing**", not window days: with a denominator of 182, someone who only writes on weekends
+    -- would be counted as 30 chars per day, when their real rhythm is "400 chars on a weekend day".
     avg = held > 0 and math.floor(total / held + 0.5) or 0,
   }
 end
 
---- 窗口里那些天压成**一个字符串**：`2026-09-27:1284 2026-09-26:0 …`（升序）。
--- ⚠️ 升序只是让人在日志里读得顺；宿主按日期建表，顺序不影响它。
--- ⚠️ **0 字的那天也发**：那一天在账本里存在（`d` 行），"记了账但一个字没写"与
--- "那天账本还没开张"在图上都是空格，但前者至少说明那天的数据是完整的。
+--- The days in the window are compressed into **a single string**: `2026-09-27:1284 2026-09-26:0 …` (ascending).
+-- ⚠️ Ascending order is just for readability in logs; the host builds the table by date, so order doesn't affect it.
+-- ⚠️ **Days with 0 chars are also sent**: that day exists in the ledger (`d` row); "ledger recorded but nothing written" and
+-- "ledger not yet started that day" both appear as blank cells on the chart, but the former at least shows that day's data is complete.
 function M.days_text(days, st)
   local rows = {}
   for ymd, r in pairs(days) do
@@ -131,7 +131,7 @@ function M.days_text(days, st)
   return table.concat(out, " ")
 end
 
---- 长期那句人话（面板上一行字、卡片页脚一处）。**两处共用一份**，免得说法不一致。
+--- The long-term human-readable sentence (one line on the panel, one in the card footer). **Shared by both places** to avoid inconsistent wording.
 function M.saying(st)
   return string.format(
     T("The last %d weeks: %d days with writing, %s words"),
@@ -141,9 +141,9 @@ function M.saying(st)
   )
 end
 
---- 「长期」那张卡片的字段（**热力图**：`shape = "heat"`）。
--- ⚠️ `days` 是**第一个参数**：这一份不认识账本（文件头那条），拼那串格子靠的是
--- `days_text`，而它要的正是账本本身。
+--- Fields for the "long-term" card (**heatmap**: `shape = "heat"`).
+-- ⚠️ `days` is the **first parameter**: this module doesn't know the ledger (see file header); building that cell string relies on
+-- `days_text`, which needs the ledger itself.
 function M.card(days, st, tinfo)
   return {
     kind = "share",

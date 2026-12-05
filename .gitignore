@@ -1,8 +1,8 @@
-# 打出来的包（`tools/pack-plugin.py` 的产物）
+# Generated package (output of `tools/pack-plugin.py`)
 plugins/*/dist/
 release/
 
-# Python / 编辑器
+# Python / Editor
 __pycache__/
 *.pyc
 *.swp

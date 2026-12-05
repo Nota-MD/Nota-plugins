@@ -1,53 +1,53 @@
--- AI 助手插件的**对话那一半**：对话状态 ＋ 组消息 ＋ 改动块 ＋ 几条改状态的命令体。
+-- The **conversation half** of the AI assistant plugin: conversation state + message assembly + change blocks + a few state-mutating command bodies.
 --
--- 2026-09-29 从 `main.lua` 按功能拆出来（那一份当时 997 行）。拆的线是
--- 「**会碰网络和文档的那一半**」——本文件里全是"要动起来"的东西：
+-- 2026-09-29 split out from `main.lua` by function (that file was 997 lines at the time). The split line is
+-- "**the half that touches the network and documents**" — this file contains everything that "needs to run":
 --
--- - **对话状态**：`chats` / `cur` / `next_id` 三份账；
--- - **组消息**：把当前文档、参考文件、最近 `HISTORY_MAX` 轮拼成一张消息表；
--- - **改动块**：模型在末尾附的那段 `nota-diff`，解析与应用都调宿主的 `nota.diff`；
--- - **几条改状态的命令体**（新开 / 切 / 关 / 删 / 应用 / 丢弃）——⚠️ **它们跟着
---   状态走**，不留在 `main.lua`：那几个函数每次都要读写 `chats` 和 `cur`，隔着一个
---   文件去够只会让两处永远得一起改（同 `plugins/git/diff.lua` 那条 `show_diff`
---   的理由）。`main.lua` 里只剩 `nota.command.register(...)` 那一行转接。
+-- - **Conversation state**: three ledgers `chats` / `cur` / `next_id`;
+-- - **Message assembly**: combine the current document, reference files, and the last `HISTORY_MAX` turns into one message table;
+-- - **Change blocks**: the `nota-diff` block the model appends at the end; both parsing and applying call the host's `nota.diff`;
+-- - **Several state-changing command bodies** (new / switch / close / delete / apply / discard) — ⚠️ **they follow
+-- the state**, and do not stay in `main.lua`: those functions read and write `chats` and `cur` every time, and reaching across
+-- a file only means the two places must always be changed together (same as the `plugins/git/diff.lua` item `show_diff`
+-- reason). Only the `nota.command.register(...)` forwarding line remains in `main.lua`.
 --
--- | 文件 | 管什么 |
+-- | File | Responsibility |
 -- |---|---|
--- | `util.lua` | 公共词汇：设置项的键、`read_setting` / `cut` / `len` 这几个小工具 |
--- | `request.lua` | **发一次请求**：组规格、整段/流式两条路、解回包 |
--- | **本文件** `chat.lua` | 对话（状态 ＋ 组消息 ＋ 改动块 ＋ 改状态的命令） |
--- | `store.lua` | 对话落盘（`nota.data` 里一份自定的行格式） |
--- | `scope.lua` | 「AI 可读的文件」 |
--- | `panel.lua` | 把对话画成右侧栏那一列内容块（**只读**） |
--- | `main.lua` | 插件外壳：`on_load` / 命令注册 / 菜单与面板声明 |
+-- | `util.lua` | Shared vocabulary: setting keys, and the small utilities `read_setting` / `cut` / `len` |
+-- | `request.lua` | **Send one request**: build spec, whole/streaming paths, parse response |
+-- | **This file** `chat.lua` | Conversation (state + message building + change blocks + state-changing commands) |
+-- | `store.lua` | Conversation persistence (custom line format in `nota.data`) |
+-- | `scope.lua` | "AI-readable file" |
+-- | `panel.lua` | Render conversation as right sidebar content blocks (**read-only**) |
+-- | `main.lua` | Plugin shell: `on_load` / command registration / menu and panel declarations |
 --
--- ⚠️ **发 HTTP 的那一段 2026-10-04 搬去了 `request.lua`**：这一份当时 977 行，
--- 离 1000 那条硬线只剩 23 行（`docs/09` §4 那条 300–800）。拆的线是"**会不会
--- 发 HTTP**"，不是"对半切"——`request.lua` 单独拿出去也讲得通（"怎么跟一个
--- OpenAI 兼容接口说话"），本文件剩下的那一半同样讲得通（"一个对话里有什么"）。
--- ⚠️ **依赖方向：`chat` → `request` → `util`**，没有反向的边（`request` 不认识
--- "对话"，它收下的是消息表，回来的是回答）。
+-- ⚠️ **The HTTP-sending section moved to `request.lua` on 2026-10-04**: this file was 977 lines then,
+-- only 23 lines from the hard limit of 1000 (the 300–800 rule in `docs/09` §4). The split line was "**does it
+-- send HTTP**", not "cut in half"—`request.lua` stands on its own ("how to talk to an
+-- OpenAI-compatible API"), and the remaining half of this file also stands on its own ("what's in a conversation").
+-- ⚠️ **Dependency direction: `chat` → `request` → `util`**, no reverse edges (`request` doesn't know
+-- "conversation"; it takes a message list and returns an answer).
 --
--- ⚠️ `T` 也要 `bind_text`（`main.lua` 的 `on_load` 里那一句），理由见 `util.lua` 文件头。
--- ⚠️ 变量名一律 ASCII（理由写在 `main.lua` 文件头）。
+-- ⚠️ `T` also needs `bind_text` (the line in `main.lua`'s `on_load`); rationale in the `util.lua` file header.
+-- ⚠️ Variable names are always ASCII (rationale in the `main.lua` file header).
 --
--- # ⚠️ 2026-10-04（第 57 / 61 项）：对话分成**开着**和**关着**两种
+-- # ⚠️ 2026-10-04 (items 57 / 61): conversations are split into **open** and **closed**
 --
--- 用户 2026-09-25 的原话里有一句「**关闭对话自动释放上下文**」。「关闭」和
--- 「删除」是**两件事**：关是"从上下文里拿掉、还能再打开"，删是"记录扔掉"。
--- 从前只有删除（`drop_chat`），而且只剩一个时它偷偷降级成"清空"——两件事共用一个按钮。
+-- The user's 2026-09-25 wording includes "**closing a conversation automatically releases its context**". "Close" and
+-- "delete" are **two different things**: close means "remove from context, can be reopened"; delete means "discard the record".
+-- Previously there was only delete (`drop_chat`), and when only one remained it silently degraded to "clear" — two things sharing one button.
 --
--- 现在每个对话有一个 `open`。**开着**的进"工作区"：能切过去、能说话；
--- **关着**的只留在清单里，点一下能重新打开。
+-- Now each conversation has a `open`. **Open** ones go into the "workspace": can be switched to, can be spoken to;
+-- **closed** ones stay only in the list, and one click reopens them.
 --
--- ⚠️ **判据落在哪儿**（这是"释放上下文"这句唯一可验的说法）：
--- `build_messages` 只读 `M.current()`，而 `M.current()` **只会返回一个
--- `open = true` 的对话**（找不到就返回 `nil`）。所以"关掉的那个不再进上下文"
--- 不是一句愿望，是这一条不变量：**关着的对话不可能被组进任何一次请求**。
+-- ⚠️ **Where the criterion lives** (this is the only verifiable reading of "release context"):
+-- `build_messages` reads only `M.current()`, and `M.current()` **returns only one
+-- `open = true` conversation** (returns `nil` if none found). So "the closed one no longer enters context"
+-- is not a wish, it is this invariant: **a closed conversation can never be assembled into any request**.
 --
--- ⚠️ 一个打开的都没有是**合法状态**（用户可以把它们全关掉）：那时面板上说
--- 一句"没有打开的对话"，输入框不画。`M.current()` 因此可能返回 `nil`——
--- 所有用到它的地方都得先判一下。
+-- ⚠️ Having none open is a **legal state** (the user can close them all): then the panel shows
+-- "no open conversations" and the input box is not drawn. `M.current()` may therefore return `nil` —
+-- every place that uses it must check first.
 
 local util = require("util")
 local store = require("store")
@@ -57,120 +57,120 @@ local prompt = require("prompt")
 
 local M = {}
 
--- ── 文案 ──────────────────────────────────────────────────────────────────
--- 每个模块各有一份 `T`，都由 `main.lua` 的 `on_load` 接上（见 `util.lua` 文件头）。
+-- ── Copy ──────────────────────────────────────────────────────────────────
+-- Each module has its own `T`, all wired up by `main.lua`'s `on_load` (see the `util.lua` file header).
 local T = function(s) return s end
 
---- 把文案取词器接上宿主（由 `main.lua` 的 `on_load` 调）。
+--- Wire the copy retriever into the host (called by `main.lua`'s `on_load`).
 function M.bind_text(f)
   T = f
 end
 
--- ── 上限 ──────────────────────────────────────────────────────────────────
+-- ── Limits ──────────────────────────────────────────────────────────────────
 --
--- ⚠️ 每一个都是**为了"这一栏还能看"**：右侧栏只有 260px 宽，而对话是会长的东西，
--- 不设上限的话一屏里全是一个月前的聊天记录。
---（另外两条上限是画面板的，在 `panel.lua`；对文件的那条在 `scope.lua`。）
+-- ⚠️ Each one is **so that this column stays readable**: the right sidebar is only 260px wide, and conversations grow,
+-- without limits one screen would be all chat logs from a month ago.
+-- (The other two limits are for the drawing panel, in `panel.lua`; the one for files is in `scope.lua`.)
 
---- 最多同时留几个对话。
+--- Maximum number of conversations kept at once.
 ---
---- ⚠️ 2026-10-04 起这个数**还管着存盘**：20 个对话 × 每个最多 100 条消息
---- （`store.MSGS_MAX`）是那份文件的理论上限，而它必须压在一个稳当的地方——
---- 见 `touch` 里「存不下就丢最旧的对话」那段。
+--- ⚠️ Since 2026-10-04 this number **also governs persistence**: 20 conversations × at most 100 messages each
+--- (`store.MSGS_MAX`) is the theoretical cap of that file, and it must stay within a safe bound —
+--- See the "drop oldest conversation when out of space" part in `touch`.
 local MAX_CHATS = 20
 
---- 发给模型的历史最多带几轮（`user`/`assistant` 各算一条）。
---- 不带上限的话，聊久了每次请求都要把整段历史重发一遍。
+--- Max rounds of history sent to the model (`user`/`assistant` each count as one).
+--- Without a cap, long chats resend the entire history on every request.
 local HISTORY_MAX = 40
 
--- ── 预设 ──────────────────────────────────────────────────────────────────
+-- ── Presets ──────────────────────────────────────────────────────────────────
 --
--- ⚠️ **顺序写死在一张数组里**，不用 `pairs` 遍历下面那张表——`pairs` 的顺序
--- 不保证，界面上那排按钮会每次重开都换位置（而且不报错，只是"按钮乱跳"）。
+-- ⚠️ **Order is hardcoded in one array**; do not iterate the table below with `pairs` — `pairs` order
+-- is not guaranteed, and the button row would reshuffle on every reopen (silently — just "jumpy buttons").
 local PRESET_ORDER = { "polish", "summarize", "continue_writing", "translate_en", "translate_zh" }
 
--- 每一句都是**用户会说的那句话**：它会作为一条用户消息出现在对话里，
--- 所以不能写成"给模型的命令"（那样用户看到的是"请只输出译文："这种半句话）。
+-- Each entry is **the sentence the user would say**: it appears in the conversation as a user message,
+-- so it must not be written as "a command to the model" (users would see half-sentences like "Please output only the translation:").
 local PRESETS = {
   polish = {
     label = "Polish",
-    ask = "帮我润色当前文档，保持原意和语气。改动用末尾的改动块给出。",
+    ask = "Polish the current document while preserving its meaning and tone. Put changes in a change block at the end.",
   },
   summarize = {
     label = "Summarize",
-    ask = "用要点总结一下当前文档。只回答，不要改文档。",
+    ask = "Summarize the current document in bullet points. Reply only; do not modify the document.",
   },
   continue_writing = {
     label = "Continue writing",
-    ask = "顺着当前文档继续写下去，风格保持一致。新内容用只有 `+` 行的改动块追加到文末。",
+    ask = "Continue writing from the current document and keep the same style. Append new content as a change block containing only `+` lines.",
   },
   translate_en = {
     label = "Translate to English",
-    ask = "把当前文档整篇译成英文。改动用末尾的改动块给出（整段替换）。",
+    ask = "Translate the entire current document into English. Put the full replacement in a change block at the end.",
   },
   translate_zh = {
     label = "Translate to Chinese",
-    ask = "把当前文档整篇译成中文。改动用末尾的改动块给出（整段替换）。",
+    ask = "Translate the entire current document into Chinese. Put the full replacement in a change block at the end.",
   },
 }
 
---- 预设的**顺序**（`panel.lua` 与 `main.lua` 都按这个顺序画/注册）。
---- ⚠️ 给的是那张数组本身，**别改它**——顺序写死的理由在上面的注释里。
+--- Preset **order** (both `panel.lua` and `main.lua` draw/register in this order).
+--- ⚠️ This returns the array itself, **do not modify it** — the reason order is hardcoded is in the comment above.
 function M.preset_order()
   return PRESET_ORDER
 end
 
---- 取一个预设（`nil` = 没有这个 id）。
+--- Get a preset (`nil` = no such id).
 function M.preset(id)
   return PRESETS[id]
 end
 
--- ── 改动块：交给宿主 ─────────────────────────────────────────────────────
+-- ── Change blocks: delegated to host ─────────────────────────────────────
 --
--- 「末尾附一段 diff」这件事的**解析与应用都在宿主的 `nota.diff` 里**
---（`src-tauri/src/lua/api/diff.rs`），本文件只负责调它。为什么不在插件里做：
+-- Parsing and applying "append a diff at the end" **both live in the host's `nota.diff`**
+-- (`src-tauri/src/lua/api/diff.rs`); this file only calls it. Why not in the plugin:
 --
--- 1. 那份格式**不是 AI 专有的**——界面上那块 `kind = "diff"` 的渲染本来就在
---    宿主里（`src/ui/panel-nodes.ts` 的白名单），格式的定义放宿主才不会两边漂；
--- 2. 它唯一会**改坏用户文档**，所以必须能拿单元测试一条条钉住。Rust 那边一条
---    `#[test]` 就够，写在 Lua 里得先造一个宿主环境；
--- 3. 这一份文件还要守 1000 行上限（`docs/09` §4），搬走这 200 行是**按职责拆**
---    ——插件管对话，宿主管格式——不是为凑行数。
+-- 1. The format **is not AI-specific** — rendering of the `kind = "diff"` block in the UI already lives in
+-- the host (`src/ui/panel-nodes.ts` whitelist); keeping the format definition in the host prevents drift;
+-- 2. It is the only thing that can **corrupt user documents**, so it must be pinned down by unit tests. One
+-- `#[test]` on the Rust side suffices; in Lua you'd have to build a host environment first;
+-- 3. This file must stay under the 1000-line limit (`docs/09` §4); moving these 200 lines out is **splitting by responsibility**
+-- — plugin handles conversation, host handles format — not padding line counts.
 --
--- ⚠️ 契约（改一处要改三处）：围栏与那几条规矩写在 `lua/api/diff.rs`
--- ＋ `prompt.lua` 里的 system prompt and `docs/13-lua-api.md` section 11.
+-- ⚠️ Contract (change one, change three): the fence and rules are in `lua/api/diff.rs`
+-- + the system prompt in `prompt.lua` and `docs/13-lua-api.md` section 11.
 
---- 拆一段回答：返回 `{ text = 正文, hunks = {...}, bad = 坏行数 }`。
---- 一个改动块都没有时 `hunks` 是空表（**不是 `nil`**：调用方不用分情况）。
+--- Split a reply: returns `{ text = 正文, hunks = {...}, bad = 坏行数 }`.
+--- When there are no change blocks, `hunks` is an empty table (**not `nil`**: callers need no special case).
 function M.parse(nota, text)
   return nota.diff.parse(text)
 end
 
---- 应用改动：成功给新全文，失败给 `nil, 原因`（**失败时文档一个字都不许动**）。
+--- Apply changes: new full text on success, `nil, 原因` on failure (**on failure the document must not change at all**).
 function M.apply(nota, doc, hunks)
   return nota.diff.apply(doc, hunks)
 end
--- ── 对话 ──────────────────────────────────────────────────────────────────
+-- ── Conversations ──────────────────────────────────────────────────────────────────
 
---- 全部对话。
+--- All conversations.
 local chats = {}
 
---- 当前是第几个（1 起）。⚠️ 可能指着一个**关着**的对话，`M.current()` 会自己跳开。
+--- Current index (1-based). ⚠️ May point to a **closed** conversation; `M.current()` skips away on its own.
 local cur = 1
 
---- 下一个对话的编号。用**编号**而不是下标当身份：删掉一个对话之后下标会整体前移，
---- 而面板上那个「切到这个对话」的按钮里存的是编号（`args.id`）。存盘之后编号
---- 还得继续往下发，所以 `M.load` 会把 `next_id` 顶到"读进来的最大编号 + 1"。
+--- Next conversation number. Use **number** not index as identity: deleting a conversation shifts all indices,
+--- and the "switch to this conversation" button stores the number (`args.id`). After saving, numbers
+--- must keep increasing, so `M.load` bumps `next_id` to "max loaded number + 1".
 local next_id = 1
 
---- 一个新对话该长什么样（三处"新建"共用一份，免得漏了哪个字段）。
---- ⚠️ `scope` 一开始是**空表**（一个文件都没挂），不是 `nil`——`scope.has` 那几处
---- 每次都要 `or {}` 的话，总有一天会漏掉一处。
+--- What a new conversation looks like (shared by all three "new" paths, so no field is missed).
+--- ⚠️ `scope` starts as an **empty table** (no files attached), not `nil` — if the `scope.has` sites
+--- each had to call `or {}`, one would eventually be missed.
 local function fresh(id)
-  return { id = id, open = true, title = "新对话", msgs = {}, patch = nil, scope = {}, expanded = {} }
+  return { id = id, open = true, title = "New chat", msgs = {}, patch = nil, scope = {}, expanded = {} }
 end
 
---- 开局就摆一个空对话（不然面板一打开是"没有对话"，用户得先点一下才能说话）。
+--- Start with one empty conversation (otherwise the panel opens with "no conversations" and the user must click first to talk).
 local function reset_chat()
   chats = { fresh(next_id) }
   next_id = next_id + 1
@@ -179,30 +179,30 @@ end
 
 reset_chat()
 
---- 一共几个对话（`panel.lua` 画清单用）。
+--- Number of conversations (used by `panel.lua` to draw the list).
 function M.count()
   return #chats
 end
 
---- 第几个对话（`panel.lua` 画清单用；越界给 `nil`）。
+--- The Nth conversation (used by `panel.lua` to draw the list; out of range returns `nil`).
 function M.at(i)
   return chats[i]
 end
 
---- 当前是第几个（`panel.lua` 画清单用）。
+--- Current index (used by `panel.lua` to draw the list).
 function M.cur_index()
   return cur
 end
 
---- 当前那个对话。**只会给一个 `open` 的**；一个开的都没有时给 `nil`。
+--- The current conversation. **Only returns one that is `open`**; returns `nil` when none is open.
 ---
---- ⚠️ 这条不变量是第 61 项 (b)「关闭对话自动释放上下文」的**全部判据**：
---- 组消息的地方只认 `M.current()`，所以关着的对话不可能进上下文。
+--- ⚠️ This invariant is the **entire criterion** for item 61 (b) "closing a conversation auto-releases context":
+--- message assembly only recognizes `M.current()`, so closed conversations can never enter context.
 function M.current()
   if cur >= 1 and cur <= #chats and chats[cur].open then
     return chats[cur]
   end
-  -- `cur` 指歪了（刚把那个关掉 / 删掉、或者热重载之后）：找第一个开着的。
+  -- `cur` points wrong (just closed/deleted it, or after hot reload): find the first open one.
   for i, c in ipairs(chats) do
     if c.open then
       cur = i
@@ -212,7 +212,7 @@ function M.current()
   return nil
 end
 
---- 开着的有几个（面板上那句"没有打开的对话"要用）。
+--- How many are open (used by the "no open conversations" message in the panel).
 function M.open_count()
   local n = 0
   for _, c in ipairs(chats) do
@@ -223,7 +223,7 @@ function M.open_count()
   return n
 end
 
---- 按编号找对话的下标。找不到给 `nil`。
+--- Find conversation index by number. Returns `nil` if not found.
 local function find_chat(id)
   for i, c in ipairs(chats) do
     if c.id == id then
@@ -233,7 +233,7 @@ local function find_chat(id)
   return nil
 end
 
---- 这个对话里说过话没有。**在 push 之前调**——用来决定要不要拿第一句话当标题。
+--- Whether anything has been said in this conversation. **Call before push** — decides whether to use the first message as title.
 local function chat_is_fresh(chat)
   for _, m in ipairs(chat.msgs) do
     if m.role == "user" then
@@ -243,11 +243,11 @@ local function chat_is_fresh(chat)
   return true
 end
 
---- 拿一句话当标题：掐短、去掉换行（标题只会画在一颗按钮里）。
+--- Use a message as title: truncate, strip newlines (title is only drawn in a button).
 ---
---- ⚠️ 这里**不能**用 `util.cut()`。它截短之后补的是省略号，但真正的理由是
---- 长度：标题只会画在一颗按钮里，十几个字就够，"这一句到底说了什么"要看正文。
---- 标题的省略号自己加，而且标题**不进任何预算**。
+--- ⚠️ **Do not** use `util.cut()` here. It appends an ellipsis after truncation, but the real reason is
+--- length: the title is only drawn in a button, a dozen characters suffice; "what was actually said" belongs in the body.
+--- The title adds its own ellipsis, and the title **does not count toward any budget**.
 local function title_from(text)
   local one = (string.gsub(text, "%s+", " "))
   local n = utf8.len(one)
@@ -256,18 +256,18 @@ local function title_from(text)
   end
   return one
 end
---- 把待应用的改动**就地面在正文上**要的那份"改完之后"。
+--- Put the "after" version of the change to apply **directly in the body text**.
 ---
---- ⚠️ 这是 `nota.ui.review_diff` 要的**整篇目标文本**，不是补丁、不是 hunk。
---- 补丁怎么打是这边的事（`M.apply`），宿主与编辑器只认"整篇该长什么样"
---- 这一种说法——多一种说法就多一处会对不齐的地方（理由写在
---- `src-tauri/src/lua/api/ui.rs::预览改动表`）。
+--- ⚠️ This is the **entire target text** requested by `nota.ui.review_diff`, not a patch, not a hunk.
+--- How to apply the patch is handled here (`M.apply`); the host and editor only recognize "what the whole thing should look like".
+--- This one representation—more representations mean more places that can drift out of alignment (reasoning in
+--- `src-tauri/src/lua/api/ui.rs::预览改动表`).
 ---
---- ⚠️ **和 `apply_patch` 走同一条 `M.apply`**：预览里看到的、和真写进去的
---- 必须是同一份。这里若另算一遍，两处一旦不一样，用户就会看到"预览是一个样、
---- 应用之后是另一个样"——而那是所有预览功能里最难解释的一种坏。
+--- ⚠️ **Follows the same `M.apply` as `apply_patch`**: what is seen in the preview and what is actually written
+--- must be the same. If it is computed separately here, and the two differ, the user will see "the preview looks one way,
+--- but after applying it looks another way"—and that is the hardest kind of bad to explain among all preview features.
 ---
---- 返回 `nil, 原因` 表示这份补丁打不出来（与 `apply_patch` 同一套判据）。
+--- Returning `nil, 原因` means this patch cannot be produced (same criteria as `apply_patch`).
 function M.patched_text(nota)
   local chat = M.current()
   if not chat then
@@ -279,25 +279,25 @@ function M.patched_text(nota)
   local doc = nota.document.get_text() or ""
   return M.apply(nota, doc, chat.patch.hunks)
 end
--- ── 落盘 ──────────────────────────────────────────────────────────────────
+-- ── Persistence ──────────────────────────────────────────────────────────────────
 --
--- 格式、编码、读写都在 `store.lua`；这里只管**什么时候存**。
+-- Format, encoding, reading and writing are all in `store.lua`; here only **when to save**.
 
---- 存一次。
+--- Save once.
 ---
---- ⚠️ **每一次改状态之后都存**，没有"退出前统一存"那一步：应用可能被 `kill`、
---- 可能崩，而"退出前存"那条路在两种情况下都不跑。代价是一次几 KB 的写盘，
---- 在一个只有用户点按钮才会走的路径上，那不是个问题。
+--- ⚠️ **Save after every state change**; there is no "save everything before exit" step: the app may be `kill`,
+--- may crash, and the "save before exit" path runs in neither case. The cost is a few KB write to disk,
+--- on a path only taken when the user clicks a button, that is not a problem.
 ---
---- ⚠️ 存不下时**从最旧的对话开始丢**（`store.save` 干这件事），并说一声。
---- 不说的话用户只会看到"以前的对话莫名其妙少了"。
+--- ⚠️ When it cannot be saved, **drop starting from the oldest conversation** (`store.save` does this), and say so.
+--- Otherwise the user will only see "the old conversations mysteriously disappeared".
 local function touch(nota)
   local ok, extra = store.save(nota, chats)
   if not ok then
     nota.ui.notify(T("These chats could not be saved: %s", tostring(extra)), "warn")
   elseif extra and extra > 0 then
-    -- ⚠️ `store.save` 是**就地把最旧的那几个从 `chats` 里删掉**的（理由写在它那儿），
-    -- 所以 `cur` 得跟着往左挪同样多——不挪的话用户会莫名其妙地切到另一个对话上。
+    -- ⚠️ `store.save` **deletes the oldest ones in place from `chats`** (reasoning there),
+    -- so `cur` must shift left by the same amount—otherwise the user will mysteriously switch to another conversation.
     cur = math.max(1, cur - extra)
     M.current()
     nota.ui.notify(T("The saved chat file hit its 1 MiB limit, so %d of the oldest chats were dropped.", extra), "warn")
@@ -305,10 +305,10 @@ local function touch(nota)
   nota.ui.refresh()
 end
 
---- 把存下来的对话读进来（`main.lua` 的 `on_load` 里调，**在 `bind_text` 之后**）。
+--- Read the saved conversations in (called in `on_load` of `main.lua`, **after `bind_text`**).
 ---
---- 文件不在 / 读不懂 → 保持开局那一个空对话。**不报错**：第一次用这个插件时
---- 那个文件本来就不存在，那不是故障。
+--- File missing / unreadable → keep the single empty conversation from startup. **Do not report an error**: on first use of this plugin
+--- that file does not exist yet, and that is not a failure.
 function M.load(nota)
   local saved = store.load(nota)
   if #saved == 0 then
@@ -327,24 +327,24 @@ function M.load(nota)
   M.current()
 end
 
---- 组装这一轮发给模型的完整消息表，外加一串"参考资料发生了什么"的话。
+--- Assemble the complete message list to send to the model for this turn, plus a string of "what happened to the reference materials" notes.
 ---
 --- The current document enters the system message and is rebuilt every turn.
---- `error` / `note` 那两种角色**不发给模型**：它们是给用户看的旁白。
+--- The two roles `error` / `note` are **not sent to the model**: they are narration for the user.
 ---
---- 返回两个值：`messages`、`notes`（读不到 / 被截短 / 预算用完的文件，
---- 由 `M.send` 落成一条旁白给用户看）。
+--- Return two values: `messages`, `notes` (files that could not be read / were truncated / ran out of budget,
+--- turned into a narration line for the user by `M.send`).
 local function build_messages(nota, chat)
   local sys = prompt.system(nota)
 
-  -- 参考文件（第 61 项 (c)）：挂了才有这一段。
+  -- Reference files (item 61 (c)): this section exists only when attached.
   local refs, _, notes = scope.render(nota, chat)
   sys = prompt.add_references(sys, refs)
 
   -- This system message is mandatory and independent from user presets.
   local messages = { { role = "system", content = sys } }
 
-  -- 只带最近 HISTORY_MAX 条：聊久了全带上，每一轮都在重发一个月前的记录。
+  -- Only include the most recent HISTORY_MAX entries: over a long chat, sending everything means resending a month-old record every turn.
   local start_i = math.max(1, #chat.msgs - HISTORY_MAX + 1)
   for i = start_i, #chat.msgs do
     local m = chat.msgs[i]
@@ -359,13 +359,13 @@ local function build_messages(nota, chat)
   return messages, notes
 end
 
---- 说一句话 → 等回答 → 落进对话里。**所有会走网络的路都收在这一个函数**。
---- 发一轮。
+--- Say something → wait for the answer → put it into the conversation. **All network paths are collected in this one function**.
+--- Send one turn.
 ---
---- ⚠️ `再问一次`（2026-10-10 加）：`true` = **不再往对话里追加一条用户消息**——
---- 这条路上的那一句已经在里面了（「重试」把上一条回答丢掉之后走的就是这儿）。
---- 加它而不是在 `retry` 里抄一份：这一段的每一行都是"一轮说完该发生什么"
---- （组消息、落盘、推流、失败也要留痕），抄第二份就一定有一处会漂。
+--- ⚠️ `再问一次` (added 2026-10-10): `true` = **no longer append a user message to the conversation**—
+--- that sentence on this path is already in there (this is where "retry" goes after discarding the previous answer).
+--- Add it rather than copy one in `retry`: every line of this section is "what should happen after one turn is done"
+--- (assemble messages, persist, stream, leave a trace on failure); a second copy will definitely drift somewhere.
 function M.send(nota, chat, text, again)
   if not chat then
     return { ok = false, error = T("No chat is open. Press “New chat” first.") }
@@ -381,27 +381,27 @@ function M.send(nota, chat, text, again)
   end
 
   local messages, notes = build_messages(nota, chat)
-  -- ⚠️ 参考资料出了状况（某个文件读不到、被截短）时**留一句旁白在对话里**：
-  -- 不说的话，模型答得不对用户只会以为"它就是笨"，而真正的原因是他的文件
-  -- 压根没送出去。
+  -- ⚠️ When the reference materials have a problem (a file cannot be read, is truncated), **leave a narration line in the conversation**:
+  -- otherwise, if the model answers wrong, the user will just think "it is dumb", while the real reason is that their file
+  -- was never sent at all.
   for _, n in ipairs(notes) do
     chat.msgs[#chat.msgs + 1] = { role = "note", text = n }
   end
-  -- ⚠️ 问也先落盘：回答要等几秒到几十秒，这中间应用崩了的话，
-  -- 用户至少还能看到自己问过什么。
+  -- ⚠️ Persist before asking too: the answer takes seconds to tens of seconds; if the app crashes in between,
+  -- the user can at least still see what they asked.
   touch(nota)
 
-  -- 走哪条路由 `request.ask` 定（流式开着就走流式，见那边的表）。
+  -- Which route to take is decided by `request.ask` (if streaming is on, use streaming; see the table there).
   --
-  -- ⚠️ `pushed` 记的是"**我真的往面板推过字**"：收工时要喊一声 `stream("")`
-  -- 把那段临时的字撤掉，但没推过的那些轮次（流式关着、或者对方不认流式）
-  -- 就不必去惊动一次前端。
+  -- ⚠️ `pushed` records "**I really pushed text to the panel**": at the end, call `stream("")`
+  -- to remove that temporary text, but for turns that did not push (streaming off, or the other side does not support streaming)
+  -- there is no need to bother the frontend.
   local pushed = false
   local r = request.ask(nota, messages, function(text)
     pushed = true
-    -- ⚠️ 推的是"到此刻为止的全文"，而且**是推不是拉**——跑这条命令的时候
-    -- 宿主握着 `plugins` 锁，`nota.ui.refresh()` 在这中间回不来。见
-    -- `request.lua::stream_request` 顶上的表。
+    -- ⚠️ What is pushed is "the full text up to this moment", and it **is push, not pull**—while this command runs,
+    -- the host holds the `plugins` lock, and `nota.ui.refresh()` cannot return in between. See
+    -- the table at the top of `request.lua::stream_request`.
     nota.ui.stream(text)
   end)
 
@@ -412,9 +412,9 @@ function M.send(nota, chat, text, again)
   end
 
   if not r.ok then
-    -- ⚠️ 流式答到一半断掉时收到的那半截，**留在对话里**再补一条错误说明。
-    -- 不留的话，用户刚亲眼看着字一个个冒出来、然后它们整段消失了——那比
-    -- 一开始就报错更让人以为是自己弄坏了什么。
+    -- ⚠️ When a streaming answer breaks midway, the half received **stays in the conversation**, plus an error note.
+    -- Otherwise, the user just watched the text appear character by character, and then it all disappears—that is more
+    -- likely to make them think they broke something than an error at the start.
     if type(r.partial) == "string" and r.partial ~= "" then
       chat.msgs[#chat.msgs + 1] = {
         role = "assistant",
@@ -422,8 +422,8 @@ function M.send(nota, chat, text, again)
         context = prompt.document(nota),
       }
     end
-    -- ⚠️ 失败也**留在对话里**（用一种单独的角色）：用户看得见自己说了什么、
-    -- 失败在哪一步，而不是"面板闪了一下，我说的话也没了"。
+    -- ⚠️ Failures also **stay in the conversation** (with a separate role): the user can see what they said,
+    -- and at which step it failed, rather than "the panel flashed and what I said is gone too".
     chat.msgs[#chat.msgs + 1] = { role = "error", text = r.error }
     touch(nota)
     nota.ui.notify(r.error, "error")
@@ -441,8 +441,8 @@ function M.send(nota, chat, text, again)
     chat.patch = { hunks = p.hunks, bad = p.bad }
     nota.ui.notify(T("The AI's reply contains changes; they are written to the document only after you confirm."), "info")
   else
-    -- ⚠️ 新回复里没有改动块 → **上一处作废**。留着它的话，用户又聊了几轮之后
-    -- 点「应用改动」，应用的是几轮之前那处已经过时的改动。
+    -- ⚠️ No change block in the new reply → **the previous one is invalidated**. If kept, after the user chats a few more turns
+    -- and clicks "Apply changes", it applies the already-outdated change from several turns ago.
     chat.patch = nil
   end
 
@@ -450,19 +450,19 @@ function M.send(nota, chat, text, again)
   return { ok = true, text = r.text }
 end
 
---- 跑一个预设：就是把那句写好的话当用户消息发出去。
+--- Run a preset: that is, send the prepared sentence as a user message.
 ---
---- 「再问一次」（`retry_last`，2026-10-10 加）：把**最后一条回答**丢掉，拿上一条
---- 用户消息重发一次。
+--- "Ask again" (`retry_last`, added 2026-10-10): discard the **last answer**, take the previous
+--- user message and resend it.
 ---
---- ⚠️ 与 Markra 那条 `onRetryMessage` 是同一件事（用户点名参照的那份源码里，
---- 每条 AI 回答底下都有一颗重试）。为什么要有它：模型偶尔答歪、答一半断了、
---- 或者用户就想换个说法看看——没有这颗按钮，用户得把刚才那句话再打一遍，
---- 而这一遍还会多出一条用户消息（上下文里躺着两句一样的话）。
+--- ⚠️ Same thing as `onRetryMessage` in Markra (in the source the user named as reference,
+--- every AI answer has a retry button underneath). Why it is needed: the model occasionally answers wrong, breaks midway,
+--- or the user just wants to see a different phrasing—without this button, the user has to type that sentence again,
+--- and that also adds another user message (two identical sentences lying in the context).
 ---
---- ⚠️ 判据是「**最后一条是 `assistant`**」：末尾是错误说明时不给重试（那条错误
---- 说的是"没发出去"，重试一次大概率还是同样结果，用户该做的是去改设置、
---- 或者把这句话改一改再发）；还没答完时也不给（面板那边按 `busy` 灰着）。
+--- ⚠️ The criterion is "**the last one is `assistant`**": no retry when the end is an error note (that error
+--- says "not sent", retrying will most likely give the same result; what the user should do is change settings,
+--- or rephrase the sentence and send again); also not while the answer is unfinished (the panel greys it out per `busy`).
 function M.retry_last(nota)
   local c = M.current()
   if not c then
@@ -480,9 +480,9 @@ function M.retry_last(nota)
     return { ok = false, error = T("There is nothing to ask again yet") }
   end
 
-  -- 丢掉那条用户消息**之后**的全部内容（上一条回答、错误说明、旁白）。
-  -- ⚠️ 那条待应用的改动也一起作废：它多半就是这一条回答带出来的，
-  -- 而重试之后会有一份新的（`M.send` 里那条"新回复没有改动块就作废旧的"同理）。
+  -- Discard everything **after** that user message (the previous answer, error notes, narration).
+  -- ⚠️ The pending change is also invalidated: it most likely came from this answer,
+  -- and after retry there will be a new one (same as "invalidate the old one if the new reply has no change block" in `M.send`).
   for i = #c.msgs, last_user + 1, -1 do
     table.remove(c.msgs, i)
   end
@@ -493,22 +493,22 @@ function M.retry_last(nota)
   return M.send(nota, c, text, true)
 end
 
---- 跑一个预设：就是把那句写好的话当用户消息发出去。
+--- Run a preset: that is, send the prepared sentence as a user message.
 function M.run_preset(nota, id)
   local p = PRESETS[id]
   if not p then
     return { ok = false, error = T("Unknown preset: %s", tostring(id)) }
   end
-  local r = M.send(nota, M.current(), p.ask)
-  -- 从菜单点进来的时候用户未必看着右侧面板，说一句让他去那儿看。
+  local r = M.send(nota, M.current(), T(p.ask))
+  -- When entering from the menu, the user may not be looking at the right panel; say something to direct them there.
   if r.ok then
-    -- ⚠️ 预设名要**现取译文**：`PRESETS` 是模块级常量，求值时 `T` 还没接上宿主。
+    -- ⚠️ The preset name must be **translated at call time**: `PRESETS` is a module-level constant, and at evaluation time `T` has not yet connected to the host.
     nota.ui.notify(T("The answer to “%s” is in the AI panel on the right.", T(p.label)), "success")
   end
   return r
 end
 
---- 开一个新对话，并切过去。
+--- Open a new conversation and switch to it.
 function M.new_chat(nota)
   if #chats >= MAX_CHATS then
     local msg = T("At most %d chats can be kept at once; delete a few first.", MAX_CHATS)
@@ -522,11 +522,11 @@ function M.new_chat(nota)
   return { ok = true }
 end
 
---- 切到某个对话。`args.id` 是编号（`panel.lua` 里发出的那个）。
+--- Switch to a conversation. `args.id` is the number (the one emitted in `panel.lua`).
 ---
---- ⚠️ 切到一个**关着**的对话不切（那等于偷偷把它打开了）：面板上给关着的那几个
---- 画的是「打开」，走的是 `reopen_chat`。这里挡一下，是为了让"开着/关着"这件事
---- 只有一条路能改。
+--- ⚠️ Do not switch to a **closed** conversation (that would secretly open it): on the panel, the closed ones
+--- show "Open", which goes through `reopen_chat`. Blocking here is to make "open/closed"
+--- changeable through only one path.
 function M.switch_chat(nota, id)
   local i = id and find_chat(id) or nil
   if not i then
@@ -540,15 +540,15 @@ function M.switch_chat(nota, id)
   return { ok = true }
 end
 
---- **关闭**当前对话：从上下文里拿掉，记录留着，随时能再打开。
+--- **Close** the current conversation: remove it from the context, keep the record, can reopen anytime.
 ---
---- ⚠️ 与 `drop_chat` 是**两件事**（第 61 项 (b)）：关是"这次不聊它了"，
---- 删是"这段记录不要了"。从前只有后者，而且只剩一个时它偷偷降级成清空——
---- 两个意思共用一个红按钮。
+--- ⚠️ This is **two different things** from `drop_chat` (item 61 (b)): close is "not chatting about it this time",
+--- delete is "this record is not wanted". Previously there was only the latter, and when only one remained it silently degraded to clearing—
+--- two meanings sharing one red button.
 ---
---- ⚠️ **2026-10-10 起 `args.id` 可选**：对话搬进上方的标签页之后，每一颗标签
---- 右边都有一颗叉，而那颗叉点的是**那一颗**（可能是当前这个，也可能不是）。
---- 不给 `id` 就是"关当前这个"——老写法（菜单 / 面板上那颗按钮）一个字没改。
+--- ⚠️ **Since 2026-10-10 `args.id` is optional**: after conversations moved into the tabs above, each tab
+--- has an X on its right, and that X clicks **that one** (which may or may not be the current one).
+--- Without `id` it means "close the current one"—the old usage (menu / the button on the panel) is unchanged.
 function M.close_chat(nota, id)
   local i = id and find_chat(id) or nil
   local c = i and chats[i] or M.current()
@@ -556,16 +556,16 @@ function M.close_chat(nota, id)
     return { ok = false, error = T("No chat is open") }
   end
   c.open = false
-  -- `cur` 可能还指着它，`M.current()` 会自己跳到下一个开着的（没有就是 nil）。
-  -- ⚠️ 这一步**关谁都要跑**：关掉的不一定是当前那个，而"当前那个刚好被关掉了"
-  -- 这件事只有 `M.current()` 知道该怎么办。
+  -- `cur` may still point to it; `M.current()` will jump to the next open one by itself (nil if none).
+  -- ⚠️ This step **must run no matter which one is closed**: the one closed may not be the current one, and "the current one just got closed"
+  -- is something only `M.current()` knows how to handle.
   M.current()
   touch(nota)
   nota.ui.notify(T("Closed “%s”. It is out of the context now; open it again whenever you want.", T(c.title)), "info")
   return { ok = true }
 end
 
---- 重新打开一个关着的对话，并切过去。
+--- Reopen a closed conversation and switch to it.
 function M.reopen_chat(nota, id)
   local i = id and find_chat(id) or nil
   if not i then
@@ -577,12 +577,12 @@ function M.reopen_chat(nota, id)
   return { ok = true }
 end
 
---- 删掉一个对话（`args.id` 不给就是当前那个）。
+--- Delete a conversation (if `args.id` is not given, the current one).
 ---
---- ⚠️ 只剩一个时**不删而是清空**：一个对话都没有的界面很难用（清单空着，
---- 用户得先点一下"新建"），而"这是最后一段记录"这个场合里，清空与删除
---- 对用户是同一件事。⚠️ 清空时**把它重新打开**，否则"只剩一个、而且是关着的"
---- 会变成一个没有输入框的界面。
+--- ⚠️ When only one remains, **clear instead of delete**: an interface with no conversations is hard to use (the list is empty,
+--- the user has to click "New" first), and in the case of "this is the last record", clearing and deleting
+--- are the same thing to the user. ⚠️ When clearing, **reopen it**, otherwise "only one left, and it is closed"
+--- becomes an interface with no input box.
 function M.drop_chat(nota, id)
   local i = id and find_chat(id) or cur
   if not i or not chats[i] then
@@ -605,7 +605,7 @@ function M.drop_chat(nota, id)
   return { ok = true }
 end
 
---- 把「AI 可读的文件」挂上 / 摘下（`args.path` 是工作区里的相对路径）。
+--- Attach / detach an "AI-readable file" (`args.path` is the relative path in the workspace).
 function M.toggle_scope(nota, path)
   local c = M.current()
   if not c then
@@ -637,7 +637,7 @@ function M.apply_patch(nota)
   local doc = nota.document.get_text() or ""
   local new_text, err = M.apply(nota, doc, chat.patch.hunks)
   if not new_text then
-    -- **文档一个字都没动**（`apply_patch` 失败时不返回半截结果）。
+    -- **The document is not touched at all** (`apply_patch` does not return a partial result on failure).
     nota.ui.notify(T("The changes could not be applied: %s", err), "error")
     return { ok = false, error = err }
   end
@@ -653,7 +653,7 @@ function M.apply_patch(nota)
   return { ok = true }
 end
 
---- 丢掉待应用的改动（**不动文档**）。
+--- Discard the pending change (**do not touch the document**).
 function M.discard_patch(nota)
   local chat = M.current()
   if not chat then
@@ -663,16 +663,16 @@ function M.discard_patch(nota)
     chat.msgs[#chat.msgs + 1] = { role = "note", text = T("(These changes were discarded.)") }
     chat.patch = nil
   end
-  -- 同上：改动作废了，编辑区那一份收起来。
+  -- Same as above: the change is invalidated, and the copy in the editor is put away.
   nota.ui.review_diff(nil)
   touch(nota)
   return { ok = true }
 end
 
---- 把某一条消息**展开 / 收起**（第 59 项）。
+--- **Expand / collapse** a message (item 59).
 ---
---- ⚠️ 这是**纯界面状态**，所以不进 `store`（存了的话，下次开应用还是全展开的，
---- 而用户当时为什么展开的那条早滚出屏幕了）。也不落盘、不算进任何预算。
+--- ⚠️ This is **pure UI state**, so it does not go into `store` (if saved, the next app launch would still have everything expanded,
+--- and the message the user expanded at the time has long scrolled off screen). It is also not persisted and not counted in any budget.
 function M.toggle_expanded(nota, chat, i)
   if not chat then
     return { ok = false, error = T("No chat is open") }
@@ -683,8 +683,8 @@ function M.toggle_expanded(nota, chat, i)
   end
   chat.expanded = chat.expanded or {}
   if chat.expanded[n] then
-    -- 收起时**把键删掉**（`= nil`）：留一个 `false` 也不影响正确性，
-    -- 但"展开过哪些"这件事就再也清不干净了。
+    -- On collapse, **delete the key** (`= nil`): leaving a `false` does not affect correctness,
+    -- but "which ones were expanded" can never be cleaned up completely.
     chat.expanded[n] = nil
   else
     chat.expanded[n] = true

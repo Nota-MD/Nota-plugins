@@ -1,63 +1,63 @@
--- 写作统计（原名「写作心电图」）：**无头状态机测试**（跑的是 `plugins/stats/main.lua`）。
+-- Writing stats (formerly "writing cardiogram"): **headless state-machine test** (runs `plugins/stats/main.lua`).
 --
--- 跑法（在仓库根目录，**要用容器里的 lua**）：
+-- How to run (from repo root, **must use the container's lua**):
 --
 -- ```sh
 -- podman exec -u 1000 -w "$PWD" tauri-dev lua tools/stats-state-test.lua
 -- ```
 --
--- 为什么要它：这一批的行为全在"时间怎么走"上（采样、断档、暂停、结算、冻结），
--- 而**开窗点按钮只能看到某一瞬间的画面**——`GAP_MS`（15 秒）与 `MIN_SPAN_MS`
--- （10 秒）那两条分支靠手点几乎摆不出来。这里桩掉 `nota`，时钟由测试自己推，
--- 每条分支都能精确摆到，而且几毫秒跑完。
+-- Why it exists: this batch's behavior is all about "how time advances" (sampling, gaps, pause, settlement, freeze),
+-- and **clicking buttons in the open window only shows one instant**—the `GAP_MS` (15 s) and `MIN_SPAN_MS`
+-- (10 s) branches are nearly impossible to set up by hand. Here `nota` is stubbed and the clock is driven by the test,
+-- so every branch can be set up precisely and runs in milliseconds.
 --
--- ⚠️ **它抓过一个真 bug**：大数字在暂停时本该冻住，第一版却在暂停期间继续往下
--- 掉（69 → 53）——开窗那一帧看着"正常"，只有把两条时间线摆开才看得出来。
--- 第 (10) 段就是它的回归测试。
+-- ⚠️ **It caught a real bug**: the big number should freeze while paused, but the first version kept dropping
+-- during pause (69 → 53)—the open-window frame looked "normal"; only laying out both timelines revealed it.
+-- Section (10) is its regression test.
 --
--- ⚠️ 断言里写的是**中文**，它来自 `plugins/stats/lang/zh-CN.toml`（桩真读那张表，
--- 见下面 `read_lang`）。所以**改文案必须同批改这里**：改了 `main.lua` 里的英语原文
--- 或改了译文，这一份都会红。
+-- ⚠️ Assertions are written in **Chinese**, taken from `plugins/stats/lang/zh-CN.toml` (the stub really reads that table,
+-- see `read_lang` below). So **changing copy requires changing this in the same batch**: change the English source in `main.lua`
+-- or change the translation, and this file goes red.
 --
--- ⚠️⚠️ **标识符一律 ASCII**：中文标识符是 Lua 的语法错误（`main.lua` 头上记着
--- 同一个坑），这份文件第一版就栽在上面。
+-- ⚠️⚠️ **Identifiers must be ASCII**: Chinese identifiers are a Lua syntax error (the same pitfall is noted at the top of `main.lua`),
+-- and the first version of this file fell into it.
 --
--- ⚠️ 路径**按脚本自己的位置算**（`arg[0]`），不写死仓库绝对路径：谁 clone 到
--- 哪儿都能跑。所以**必须从仓库根目录跑**（上面那条命令就是）。
+-- ⚠️ Paths are **resolved relative to the script's own location** (`arg[0]`), not hardcoded absolute repo paths: wherever anyone clones it,
+-- it runs. So **you must run from the repo root** (the command above does).
 --
--- ⚠️ 桩里那个 `time` / `data` 得是 `pcall` 收得住的形状：插件那两处都包了
--- `pcall`（"拿不到就别说"，与 `document.stats()` 同规矩）。
+-- ⚠️ The `time` / `data` in the stub must have a shape `pcall` can accept: both plugin sites wrap them in
+-- `pcall` ("if you can't get it, don't say it", same rule as `document.stats()`).
 --
--- # 两份实例，两条路
+-- # Two instances, two paths
 --
--- 2026-09-27 加了"今日那本账"（`nota.time` ＋ `nota.data`）之后，插件有了**两条
--- 分支**，而这两条都得测：
+-- After adding "today's ledger" on 2026-09-27 (`nota.time` + `nota.data`), the plugin has **two
+-- branches**, and both must be tested:
 --
--- * **第一份实例**（(1)~(11)）：桩里**没有** `time` / `data` —— 就是"拿不到时间
---   来源"那条路。整套"今日"都不该出现（面板上没有那一行、也没有那颗按钮），
---   而本轮照记不误。
--- * **第二份实例**（(12)~）：桩里**有** `time`（假的墙上时间，起点 2026-09-27
---   22:00）与 `data`（假磁盘）。这里测两本账同口径、跨天翻页、两个分享图上的
---   刻度、以及落盘/读回/只留最近七天。
--- * **第三份实例**（(23)）：只讲一件事——刚「继续」那一下的大数该是什么。它单独开一份
---   是因为那一条要**静置 90 秒**才摆得出来，插进前两份的时间线里会把它们的断言全推歪。
--- * **第四份实例**（(24)）：Δt 窗口那一格（2026-10-04 加，用户要的"按某个
---   德尔塔 t 内的打字量算，t 在设置页上拖"）。它要的桩是 `opts.settings`——
---   前面几份**都没有**那一号对象，那正好是 (24d) 那条"读不到就按默认 5 秒"。
+-- * **First instance** ((1)~(11)): the stub has **no** `time` / `data`—the "can't get a time
+-- source" path. The whole "today" section should be absent (no row and no button on the panel),
+-- while the current round is still recorded as usual.
+-- * **Second instance** ((12)~): the stub **has** `time` (fake wall clock, starting 2026-09-27
+-- 22:00) and `data` (fake disk). Here we test both ledgers with the same semantics, cross-day paging, the scales on both share images,
+-- and persist/read-back/keep-only-last-seven-days.
+-- * **Third instance** ((23)): covers one thing only—what the big number should be right after "resume". It is a separate instance
+-- because that case requires **idling for 90 seconds**, which would skew all assertions in the first two timelines.
+-- * **Fourth instance** ((24)): the Δt window cell (added 2026-10-04, user request: "count typing within a
+-- delta t, t adjustable via a slider on the settings page"). It needs the stub `opts.settings`—
+-- earlier instances **lack** that object, which is exactly the (24d) "if unreadable, default to 5 seconds" path.
 
 local HERE = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local MAIN = HERE .. "/../plugins/stats/main.lua"
 
--- ⚠️⚠️ **中文表要从 `lang/zh-CN.toml` 真读进来**（2026-10-04 修，见文件头那条）。
--- 桩里那句 `i18n.text` 以前一律返回 `nil`，于是 `T()` 全都退回**英语原文**——而
--- 下面这些断言写的是中文。2026-09-28 插件翻成"代码里写英语、中文进 lang 表"之后，
--- 这份测试就**整份静默地烂掉了**（67 条 FAIL，一直没人发现：它不在那四道闸里）。
+-- ⚠️⚠️ **The Chinese table must be really read from `lang/zh-CN.toml`** (fixed 2026-10-04, see file header).
+-- The stub's `i18n.text` used to always return `nil`, so `T()` all fell back to **English source**—while
+-- the assertions below are in Chinese. After the plugin switched on 2026-09-28 to "English in code, Chinese in lang table",
+-- this test **silently rotted entirely** (67 FAILs, unnoticed: it isn't in the four gates).
 --
--- 现在桩**真读那张表**：断言里的中文同时是两件事的证据——"这句原文在表里"和
--- "译文就是这句"。表里缺哪一条，这里当场红。
+-- Now the stub **really reads that table**: the Chinese in assertions is evidence of two things at once—"this source string is in the table" and
+-- "the translation is this string". If any entry is missing, this goes red immediately.
 --
--- ⚠️ 只认 `"原文" = "译文"` 这一种行（那份表就是这一个形状）。⚠️ 键值里那些引号
--- 都是**中文的** `“「`，没有一个 ASCII 的 `"`，所以下面那个贪心匹配不会切歪。
+-- ⚠️ Only `"原文" = "译文"` lines are recognized (the table has only that shape). ⚠️ The quotes in keys/values
+-- are all **Chinese** `“「`, none are ASCII `"`, so the greedy match below won't split wrongly.
 local function read_lang()
   local fh = io.open(HERE .. "/../plugins/stats/lang/zh-CN.toml", "r")
   if not fh then
@@ -76,16 +76,16 @@ end
 
 local LANG = read_lang()
 
--- ⚠️ `main.lua` 2026-09-27 起会 `require("ticks")`（插件多文件）。在**沙箱里**那个 require
--- 由宿主接管、只在插件自己那个目录里找（`lua/mod.rs` 的 `装require`）；这里是**真的 Lua
--- `require`**，所以得自己把那个目录塞进 `package.path`（默认那条 `./?.lua` 是相对**当前
--- 工作目录**的，从仓库根跑就找不到 `plugins/stats/ticks.lua`）。
+-- ⚠️ Since 2026-09-27 `main.lua` does `require("ticks")` (plugin is multi-file). In the **sandbox** that require
+-- is handled by the host and only searches the plugin's own directory (`lua/mod.rs`'s `装require`); here it's **real Lua
+-- `require`**, so we must add that directory to `package.path` ourselves (the default `./?.lua` is relative to the **current
+-- working directory**, so running from repo root won't find `plugins/stats/ticks.lua`).
 package.path = HERE .. "/../plugins/stats/?.lua;" .. package.path
 
 local fails = 0
--- ⚠️ 顺带数一下**真的跑过了几条**：`docs/06` §5.29b 一直写着"24 组 / N 条"，
--- 而那个 N 以前是**人数的**（数法各不相同，改一次就得靠猜）。从 2026-10-07 起由
--- 这里自己报——照着最后那行抄，不会再有第二种数法。
+-- ⚠️ Also count **how many actually ran**: `docs/06` §5.29b has always said "24 groups / N cases",
+-- and that N used to be **counted by hand** (methods differed; each change required guessing). From 2026-10-07
+-- this file reports it itself—copy the last line, no second counting method.
 local checks = 0
 local function eq(actual, want, what)
   checks = checks + 1
@@ -97,8 +97,8 @@ local function eq(actual, want, what)
   end
 end
 
--- 假的墙上时间：起点 2026-09-27 22:00，`ms` 是插件那个**单调**时钟的读数。
--- ⚠️ 只在 9 月里推（这份测试用不到月末）。
+-- Fake wall clock: starts 2026-09-27 22:00; `ms` is the plugin's **monotonic** clock reading.
+-- ⚠️ Only advances within September (this test doesn't need month-end).
 local function wall(ms)
   local total = 22 * 60 + math.floor(ms / 60000)
   local day, mi = math.floor(total / 1440), total % 1440
@@ -113,8 +113,8 @@ local function wall(ms)
   }
 end
 
--- 一个桩。`opts.time` / `opts.data` 为假时**不给**那两个 API：那正是第一份实例
--- 要走的"拿不到时间来源"那条路。`opts.store` 可以塞一份预先写好的"磁盘"进去。
+-- A stub. When `opts.time` / `opts.data` are false, **don't provide** those two APIs: that's exactly the first instance's
+-- "can't get time source" path. `opts.store` can be preloaded with a prepared "disk".
 local function make_nota(opts)
   local box = { cmds = {}, store = opts.store or {}, writes = 0, now = 0, words = 100, path = "A" }
   local n = {
@@ -138,9 +138,9 @@ local function make_nota(opts)
   if opts.time then
     n.time = { now = function() return wall(box.now) end }
   end
-  -- ⚠️ 设置的桩（2026-10-04 加）：`opts.settings` 就是「设置 → 拓展」那一页上
-  -- 那根滑杆背后的值。**不给这一号对象**（`opts.settings` 为假）也是一条要测的路
-  -- ——插件得退回默认 5 秒（见 (24d)）。⚠️ 表由调用方拿着，改它就是"用户拖了一下"。
+  -- ⚠️ Settings stub (added 2026-10-04): `opts.settings` is the value behind the slider on the "Settings → Extensions" page.
+  -- **Not providing this object** (`opts.settings` false) is also a path to test
+  -- —the plugin must fall back to default 5 seconds (see (24d)). ⚠️ The table is held by the caller; modifying it means "user dragged the slider".
   if opts.settings then
     n.settings = { get = function(k) return opts.settings[k] end }
   end
@@ -161,13 +161,13 @@ end
 
 local function load(opts)
   local n, box = make_nota(opts)
-  -- ⚠️ 清掉那几个**模块级缓存**：沙箱里**每加载一份插件就是一份新的 Lua**（`lua/mod.rs`
-  -- 里一次 `硬化的_lua()`），模块缓存本来就不跨实例。不清的话第二份实例拿到的是第一份
-  -- 那个已经绑好译文的 `ticks` / `long` / `cards`（三个都有 `T`），"两份实例互相串味"这类问题就
-  -- 测不出来了。⚠️ `ledger` 没有 `T`，但它跟另外几个一样是"每份插件一份"，一起清掉省得
-  -- 以后往它里面加状态时忘了这一行。⚠️ `cards`（2026-10-04 加）也是——它自己那份 `T`
-  -- 的桩不清的话，第二份实例的 ②④ 两块会拿第一份的取用器画画。⚠️ `share`（同一天
-  -- 第二批拆出来的）同理：③ 那几颗按钮与三张分享卡都在它里面。
+  -- ⚠️ Clear those **module-level caches**: in the sandbox **each plugin load is a fresh Lua** (`lua/mod.rs`
+  -- does one `硬化的_lua()`), so module caches don't cross instances anyway. If not cleared, the second instance gets the first instance's
+  -- `ticks` / `long` / `cards` already bound to translations (all three have `T`), and "instances cross-contaminating" issues
+  -- can't be tested. ⚠️ `ledger` has no `T`, but like the others it's "one per plugin", so clear it too to avoid
+  -- forgetting this line when adding state later. ⚠️ `cards` (added 2026-10-04) too—if its own `T`
+  -- stub isn't cleared, the second instance's ②④ blocks will draw with the first instance's accessor. ⚠️ `share` (split out the same day,
+  -- second batch) likewise: the ③ buttons and three share cards are all inside it.
   package.loaded.ticks = nil
   package.loaded.long = nil
   package.loaded.ledger = nil
@@ -178,7 +178,7 @@ local function load(opts)
   return mod, box
 end
 
--- 推时钟 / 改字数 / 换文档，然后拉一次面板（就是宿主那一拍做的事）
+-- Advance clock / change word count / switch document, then pull the panel once (what the host tick does)
 local function step(box, t, c, p)
   box.now, box.words = t, c
   if p then box.path = p end
@@ -199,11 +199,11 @@ local function fields(blocks)
   return out
 end
 
---- 面板上**每一组**按钮。
--- ⚠️ 2026-10-04 起面板上有**两处**按钮：③ 控制这一轮那颗开关（＋「终止」）、
--- ④ 记录卡底下那三颗做分享图的。组内用 `+` 连、组间用 ` | ` 隔。
--- ⚠️ **不能只取第一组**：那样"④ 那三颗该出现的时候出现了没有"就测不到，
--- 而它们恰恰是"有东西可分享吗"（`needs`）那条判据唯一的观测点。
+--- **Every group** of buttons on the panel.
+-- ⚠️ Since 2026-10-04 the panel has **two** button sites: ③ the toggle for this round (+ "stop"),
+-- ④ the three share-image buttons under the record card. Within a group join with `+`, between groups separate with ` | `.
+-- ⚠️ **Don't take only the first group**: then "did ④'s three appear when they should" can't be tested,
+-- and they are the only observation point for the "is there anything to share" criterion (`needs`).
 local function buttons(blocks)
   local groups = {}
   for _, b in ipairs(blocks) do
@@ -216,12 +216,12 @@ local function buttons(blocks)
   return table.concat(groups, " | ")
 end
 
---- 那一块记录卡列表（`kind = "cards"`，2026-10-04 加）。没有就给 `nil`。
+--- That record-card list block (`kind = "cards"`, added 2026-10-04). If absent, return `nil`.
 local function cards(blocks)
   return blk(blocks, "cards")
 end
 
---- 记录卡列表里**某一条**。按图标认：`round`（本轮）/ `today`（今天）/ `long`（长期）。
+--- **One entry** in the record-card list. Identified by icon: `round` (this round) / `today` (today) / `long` (long-term).
 local function card(blocks, icon)
   local b = blk(blocks, "cards")
   if not b then return nil end
@@ -230,24 +230,24 @@ local function card(blocks, icon)
   end
 end
 
---- 某一条记录卡写成一行字：`20 字（今天 · 1 轮）`。没有那一条就给 `(no today card)`。
--- ⚠️ 把大字、单位、小字**一起**比：这三样是这一块的全部信息，拆开比会漏掉
--- "字数对但小字写错了"那种。
+--- Render one record card as a line: `20 字（今天 · 1 轮）`. If absent, return `(no today card)`.
+-- ⚠️ Compare big number, unit, and small text **together**: these three are all the info in this block; comparing separately misses
+-- "count right but small text wrong".
 local function record(blocks, icon)
   local c = card(blocks, icon)
   if not c then return "(no " .. icon .. " card)" end
   return c.value .. " " .. c.unit .. "（" .. c.caption .. "）"
 end
 
---- 底下那行汇总（`整篇文档 140 字` → `"140 字"`）。没有那行就给 `(no total)`。
+--- The summary line below (`整篇文档 140 字` → `"140 字"`). If absent, return `(no total)`.
 local function total(blocks)
   local b = blk(blocks, "cards")
   if not b or not b.total then return "(no total)" end
   return b.total.value .. " " .. b.total.unit
 end
 
---- 本轮那条记录卡上那个大字（原来那块独立曲线的 `bignum`，2026-10-04 折进卡里）。
---- ⚠️ 空串在渲染层画破折号，这里跟着标成 `-`（同那条规矩）。
+--- The big number on this round's record card (formerly the standalone curve's `bignum`, folded into the card 2026-10-04).
+--- ⚠️ Empty string renders as a dash in the render layer; mark it as `-` here (same rule).
 local function bignum(blocks)
   local c = card(blocks, "round")
   if not c then return "(no round card)" end
@@ -255,7 +255,7 @@ local function bignum(blocks)
   return c.value
 end
 
---- 本轮那条卡上曲线有几个点。
+--- Number of points on this round's card curve.
 local function npoints(blocks)
   local c = card(blocks, "round")
   if not c then return -1 end
@@ -269,7 +269,7 @@ local function hasText(blocks, want)
   return false
 end
 
--- 一块图上的刻度写成 "位置=标签|位置=标签"（位置留三位小数），方便一眼比对。
+-- Render a chart's scale as "pos=label|pos=label" (pos with three decimals) for easy comparison.
 local function ticks(blocks, kind)
   local b = blk(blocks, kind or "chart")
   if not b or not b.x_ticks then return "(no ticks)" end
@@ -280,19 +280,19 @@ local function ticks(blocks, kind)
   return table.concat(out, "|")
 end
 
--- 数一数账本里有几天（`d ` 行的条数）。
--- ⚠️ 不认日期长什么样：(19) 后半段那 405 天用的是**假日期**（`1000-0001` 这种），
---    它们只要够多、够排得开就行——那一段考的是"排序后丢最老的"，日期真不真无关。
+-- Count days in the ledger (number of `d ` lines).
+-- ⚠️ Date format is not validated: the 405 days in the latter half of (19) use **fake dates** (like `1000-0001`);
+-- they just need to be numerous and sortable—that section tests "sort then drop oldest", date validity is irrelevant.
 local function day_lines(text)
   local n = 0
   for _ in text:gmatch("d %S+ ") do n = n + 1 end
   return n
 end
 
--- `n` → `YYYY-MM-DD`（Howard Hinnant 的 `civil_from_days`，与 `tk.day_number` 互逆）。
--- ⚠️ 测试这一份**故意自己写一遍**：拿 `tk.day_number` 反推的话，那个函数里错一个符号
---    会两边一起错、什么也测不出来。下面 (21) 里那几个硬写死的数字来自另一套实现
---    （Python 的 `datetime.date`），两边对得上才算真的对。
+-- `n` → `YYYY-MM-DD` (Howard Hinnant's `civil_from_days`, inverse of `tk.day_number`).
+-- ⚠️ This test **deliberately reimplements it**: if derived from `tk.day_number`, a sign error in that function
+-- would be wrong on both sides and test nothing. The hardcoded numbers in (21) below come from another implementation
+-- (Python's `datetime.date`); only matching both ways counts as correct.
 local function civil_text(n)
   local z = n + 719468
   local era = math.floor(z / 146097)
@@ -307,23 +307,23 @@ local function civil_text(n)
   return string.format("%04d-%02d-%02d", y, m, d)
 end
 
--- ============ 第一份实例：桩里没有 time / data ==========================
+-- ============ First instance: stub has no time / data ==========================
 
 local _, box1 = load({})
 local panel, cmds = box1.panel, box1.cmds
 
 print("-- (1) idle --")
 assert(panel ~= nil, "panel not registered")
--- ⚠️ 面板 id 是 `stats`：2026-09-27 跟着插件改名一起从 `heartbeat` 换掉了
---    （当时还没有用户，所以没写一次性搬家，见 `plugins/stats/plugin.toml` 头上那段）。
+-- ⚠️ Panel id is `stats`: renamed from `heartbeat` with the plugin rename on 2026-09-27
+-- (no users yet, so no one-time migration; see the note at the top of `plugins/stats/plugin.toml`).
 assert(box1.id == "stats", "panel id")
 assert(panel.live == true, "live is not true")
 local s = step(box1, 0, 100)
 eq(buttons(s), "开始记录", "buttons (no time source -> nothing to share either)")
 eq(total(s), "100 字", "the summary row carries the whole document")
--- ⚠️ **2026-10-07 起 idle 那一屏也画本轮卡**（用户原话「默认手表界面哦」）：
--- 面板打开就该是运动手表那块表盘——大数字写 0、曲线是空的、小字写"本轮 · 0 字 · 0 秒"。
--- 所以这里从 `(no round card)` 改成"有一条、而且是全 0 的那一条"。
+-- ⚠️ **From 2026-10-07 the idle screen also draws the current-round card** (user: "default watch face"):
+-- opening the panel should show the sports-watch face—big number 0, empty curve, small text "this round · 0 chars · 0 s".
+-- So here it changed from `(no round card)` to "one entry, and it's the all-zero one".
 eq(#cards(s).items, 1, "the idle screen carries the round card (and only it, without a time source)")
 eq(
   record(s, "round"),
@@ -422,7 +422,7 @@ s = step(box1, t + 42000, c + 100, "C")
 s = step(box1, t + 44000, c + 130, "C")
 eq(fields(s)["本轮写了"], "190 字", "written (the 30 after resume count)")
 
--- ============ 第二份实例：有 time ＋ data（今日那本账、分享图、刻度）======
+-- ============ Second instance: has time + data (today's ledger, share images, scales) ======
 
 local _, box2 = load({ time = true, data = true })
 local cmds2 = box2.cmds
@@ -527,13 +527,13 @@ eq(sh.points[1], 20, "22:00")
 eq(sh.points[8], 20, "22:07")
 
 print("-- (19) 账本的两刀：日账留 400 天，分钟账只留最近 7 天 --")
--- ⚠️ 2026-09-27 之前是"整天只留 7 天"。热力图要的是长期（用户：「记录长期数据」），
---    所以日账那一行改留 400 天，而**分钟账**（一天最多 1440 行）仍然只留 7 天——
---    两刀分开算，常量与理由在 `ledger.lua` 头上。
+-- ⚠️ Before 2026-09-27 it was "keep only 7 days total". The heatmap needs long-term (user: "record long-term data"),
+-- so the daily ledger line now keeps 400 days, while the **minute ledger** (max 1440 lines/day) still keeps only 7 days—
+-- two separate cuts; constants and rationale at the top of `ledger.lua`.
 local lines, seed = { "v1" }, {}
 for day = 1, 9 do
   table.insert(lines, string.format("d 2026-09-%02d 10 60000 60 1", day))
-  -- 每天都塞一格分钟账：这样才看得出哪几天被抹掉了。
+  -- Put one minute-ledger entry every day: this reveals which days got wiped.
   table.insert(lines, string.format("m 2026-09-%02d 600 5", day))
 end
 seed["days.txt"] = table.concat(lines, "\n") .. "\n"
@@ -544,16 +544,16 @@ local f4 = box4.store["days.txt"]
 eq(day_lines(f4), 10, "day rows are all kept (ten days is far below 400)")
 eq(f4:match("d 2026%-09%-01") ~= nil, true, "the oldest seeded day still has its day row")
 eq(f4:match("d 2026%-09%-27") ~= nil, true, "today is there too")
--- 分钟账那一刀：`keys` 升序排完只留最后 7 天（09-04..09-09 ＋ 09-27），前面三天
--- **只丢分钟账、日账留着**（那句"那天写了多少字"在 `d` 行里，热力图还要用）。
+-- The minute-ledger cut: after sorting `keys` ascending, keep only the last 7 days (09-04..09-09 + 09-27); the first three days
+-- **lose only minute ledger, daily ledger kept** (the "how many chars that day" is in `d` lines, still needed by heatmap).
 eq(f4:match("m 2026%-09%-03") == nil, true, "an old day's minute buckets are dropped")
 eq(f4:match("m 2026%-09%-04") ~= nil, true, "the newest seven days keep theirs")
 eq(f4:match("m 2026%-09%-09") ~= nil, true, "09-09 keeps its minute bucket")
 eq(f4:match("d 2026%-09%-03") ~= nil, true, "…and that old day's day row survives")
 
--- 日账那一刀的另一半：超过 400 天时从**最老**那头丢。⚠️ 这一段用**假日期**
--- （`1000-0001`）：它只考"排完序丢掉最老的几个"，而真造 405 个真日期要在测试里
--- 再写一遍日历；假日期全排在 `2026-09-27` 前面（字典序），该丢的必然是最老那头。
+-- The other half of the daily-ledger cut: beyond 400 days, drop from the **oldest** end. ⚠️ This section uses **fake dates**
+-- (`1000-0001`): it only tests "sort then drop oldest few", and generating 405 real dates would require
+-- rewriting the calendar in the test; fake dates all sort before `2026-09-27` (lexicographic), so the oldest are necessarily dropped.
 local lines400 = { "v1" }
 for k = 1, 405 do
   table.insert(lines400, string.format("d 1000-%04d 10 60000 60 1", k))
@@ -572,13 +572,13 @@ eq(f4b:match("d 1000%-0405") ~= nil, true, "the newest seeded row survives")
 eq(f4b:match("d 2026%-09%-27") ~= nil, true, "and today is there too")
 
 print("-- (20) 全天：横轴变整点标尺（大一号），并且带上小格 --")
--- 用户 2026-09-27：「如果是全天的话，那就一个小时为一个单位的横坐标标尺」＋「到小时就用
--- 稍微大一点的字体标出来是几小时」。这里摆一个**十小时**的一天（09:00~19:00，每 10 秒
--- 十个字）——装的是 `ticks.day_ticks` 那条分支，也是"整点"唯一摆得出来的跨度。
--- ⚠️ `wall()` 的起点是 09-27 22:00，所以"第二天早上九点" = (1440+540-1320) 分钟。
--- ⚠️ **一枪只推 10 秒**（不是半小时）：两次采样隔得比 `GAP_MS`（15 秒）久就是断档，
---    那种枪只累加总数、**不落分钟格**（`take_sample` 里那条分支）——半小时一枪的话，
---    这一整天的分钟账全是空的，图也就画不出来。第一版就是这么摆错的。
+-- User 2026-09-27: "if it's a full day, use one-hour units for the x-axis scale" + "at hours, use
+-- a slightly larger font to mark which hour". Here we set up a **ten-hour** day (09:00~19:00, ten chars every 10 seconds)
+-- —this exercises the `ticks.day_ticks` branch, the only span where "on the hour" can be set up.
+-- ⚠️ `wall()` starts at 09-27 22:00, so "next day 9 a.m." = (1440+540-1320) minutes.
+-- ⚠️ **Advance only 10 seconds per shot** (not half an hour): two samples more than `GAP_MS` (15 s) apart is a gap;
+-- such shots only add to the total, **don't fill minute cells** (that branch in `take_sample`)—with half-hour shots,
+-- the whole day's minute ledger would be empty and the chart couldn't be drawn. The first version got this wrong.
 local _, box5 = load({ time = true, data = true })
 box5.cmds.start()
 local nine_am = (1440 + 540 - 1320) * 60000
@@ -595,25 +595,25 @@ eq(sh.x_ticks[1].big, true, "and they are marked big (大单位)")
 eq(#sh.x_ticks, 11, "09:00..19:00 is 11 ticks (<= 13, the host's cap)")
 eq(sh.x_ticks[11].label, "19:00", "the last tick is the last whole hour")
 eq(sh.x_minor, 4, "quarter-hour minor ticks between the hours")
--- ⚠️ 每一档都必须是整点：有一条不整就说明 `day_ticks` 是从 `first` 起数的（那样每一档
---    都是 09:07 这种数，读起来全是噪音）。
+-- ⚠️ Every tick must be on the hour: if one isn't, `day_ticks` counts from `first` (then every tick
+-- is like 09:07, all noise).
 local all_whole = true
 for _, t in ipairs(sh.x_ticks) do
   if not t.label:match("^%d%d:00$") then all_whole = false end
 end
 eq(all_whole, true, "every tick lands on a whole hour")
--- 本轮那张卡片也带小格（那半同样是"仪器的标尺"）。
+-- This round's card also has small ticks (that half is likewise "the instrument's scale").
 box5.cmds.share_round()
 s = box5.panel.render()
 eq(blk(s, "share").x_minor, 4, "the round card has minor ticks too")
 
 print("-- (21) 长期那本账：窗口、三个数、热力图那张卡 --")
--- 先单独验两个纯算术的工具（`ticks.lua` 尾巴上那一段）。⚠️ 期望值**硬写死**，
--- 来自另一套实现（Python 的 `datetime.date`）：2026-09-27 是周日、距 1970-01-01
--- 20723 天，本周周一是 09-21（20717）。
--- ⚠️ 名字叫 `tk` 不叫 `ticks`：上面那个同名辅助函数（读 `x_ticks`）会被**遮蔽**，
--- 而症状是"从这一行往后，所有 `ticks(...)` 调用都变成对模块表取下标"（静默失效，
--- 报的错还指向别处）。2026-10-04 顺手改了名。
+-- First verify two pure-arithmetic utilities separately (the section at the tail of `ticks.lua`). ⚠️ Expected values are **hardcoded**,
+-- from another implementation (Python's `datetime.date`): 2026-09-27 is Sunday, 20723 days since 1970-01-01,
+-- this week's Monday is 09-21 (20717).
+-- ⚠️ Named `tk` not `ticks`: the same-named helper above (reads `x_ticks`) would be **shadowed**,
+-- and the symptom is "from this line on, all `ticks(...)` calls become indexing the module table" (silent failure,
+-- with errors pointing elsewhere). Renamed on 2026-10-04.
 local tk = require("ticks")
 eq(tk.day_number(2026, 9, 27), 20723, "day_number agrees with Python's calendar")
 eq(tk.day_number(2000, 2, 29), 11016, "leap day")
@@ -632,16 +632,16 @@ eq(tk.group_text(999), "999", "no leading comma when the digits divide by three"
 eq(tk.group_text(1000), "1,000", "four digits")
 eq(tk.group_text(0), "0", "zero")
 
--- 一本**像真的**账：从 2026-05-11（周一）写到 09-26，五天里有四天动笔，工作日多、
--- 周末少。五天里有四天动笔 → 139 天里 105 天有字。
+-- A **realistic** ledger: from 2026-05-11 (Monday) to 09-26, writing on 4 of every 5 days, more on weekdays,
+-- less on weekends. 4 of 5 days → 105 of 139 days have text.
 --
--- ⚠️ 另外塞一条**老账**（2026-01-01，9999 字）：这一条把两件事一起考了——
+-- ⚠️ Also insert an **old entry** (2026-01-01, 9999 chars): this tests two things at once—
 --
---   1. 窗口按"**最早那条有字的记录**"起算，于是它一路顶到 26 周那个**天花板**
---      （用户要的是"长期"，但半年那张图铺满一屏就到头了）；
---   2. 顶到天花板之后，这条老账**自己反倒落在窗口外**：它一个数都不许进
---      （账本留 400 天，比 26 周长得多）。"图上有几格"与"总字数算哪些天"
---      必须是同一段窗口,不然数对不上图。
+-- 1. The window starts from "**the earliest record with text**", so it hits the 26-week **ceiling**
+-- (user wants "long-term", but the half-year chart fills a screen and stops);
+-- 2. After hitting the ceiling, this old entry **falls outside the window itself**: none of its numbers may enter
+-- (ledger keeps 400 days, far more than 26 weeks). "How many cells on the chart" and "which days count toward total"
+-- must be the same window, or numbers won't match the chart.
 local rows21, lines21 = {}, { "v1" }
 local FIRST_N, TODAY_N = 20584, 20723 -- 2026-05-11 … 2026-09-27（硬写死的两个端点）
 local WINDOW_N = 20542 -- 2026-03-30：26 周那个上限下窗口的第一天
@@ -688,18 +688,18 @@ eq(view.days:sub(-12), "2026-09-27:0", "and the last one is today")
 eq(WINDOW_N < FIRST_N, true, "the window starts before the first row we seeded (that is the point)")
 eq(tk.ymd_number("2026-01-01") < WINDOW_N, true, "…and the stray January row falls before it")
 
--- 那一句人话（面板上那行字与卡片页脚是**同一份**）。
+-- That human-readable sentence (the panel line and card footer are **the same**).
 eq(
   hasText(s6, string.format("最近 26 周，你在 %d 天里写下了 %s 个字", want_held, tk.group_text(want_total))),
   true,
   "the panel says the same numbers the grid draws"
 )
 
--- 面板 ④ 那一条**长期**记录卡（2026-10-04 加）。
--- ⚠️ 门槛与分享按钮那条判据是**同一个**（`st.days >= 2`）：一处松一处紧的话会出现
--- "卡上有长期、按钮里没有"或者反过来，而那种不一致在界面上看着像两件事。
--- ⚠️ 这一份实例**没按过开始**（phase 恒 idle）：**本轮那条现在照画**（2026-10-07 起
--- idle 也摆成表盘，全 0），今日那条仍然不该有（今天一个字都没写）。
+-- Panel ④'s **long-term** record card (added 2026-10-04).
+-- ⚠️ The threshold and the share-button criterion are **the same** (`st.days >= 2`): if one is loose and one strict, you get
+-- "long-term on card but not in buttons" or vice versa, and that inconsistency looks like two different things in the UI.
+-- ⚠️ This instance **never pressed start** (phase always idle): **the current-round entry is now drawn** (from 2026-10-07
+-- idle also shows the watch face, all 0), but today's entry still shouldn't exist (no text written today).
 eq(record(s6, "long"), tk.group_text(want_total) .. " 字（最近 26 周 · 105 天有字）", "the long record card")
 eq(record(s6, "round"), "0 字 / 分钟（本轮 · 0 字 · 0 秒）", "the idle round card is there, at zero")
 eq(card(s6, "today"), nil, "no today card (today has nothing written yet)")
@@ -722,8 +722,8 @@ eq(heat.stats[2].v, tk.group_text(math.floor(want_total / want_held + 0.5)), "da
 eq(heat.stats[3].v, tk.group_text(want_max), "busiest day")
 eq(heat.foot, string.format("最近 26 周，你在 %d 天里写下了 %s 个字", want_held, tk.group_text(want_total)), "the footer")
 eq(heat.file, "nota-stats-long-2026-09-27.png", "the file name carries today")
--- ⚠️ 极值是 0 字那一天之前算出来的：那一天的格子仍然是**空格**（不是最浅那一档），
---    所以档位是拿"有字那些天"的最大值分的——由宿主那边分档（`ui/heatmap.ts`）。
+-- ⚠️ The extreme value was computed before the zero-text day: that day's cell is still **empty** (not the lightest level),
+-- so levels are divided by the max among "days with text"—leveling is done host-side (`ui/heatmap.ts`).
 eq(want_max > 0, true, "the fixture really does have writing")
 
 print("-- (22) 账本刚开张：窗口兜底 8 周；**空格子照画**（2026-10-07 改）--")
@@ -733,9 +733,9 @@ local _, box7 = load({
   store = { ["days.txt"] = "v1\nd 2026-09-26 0 0 0 0\n" },
 })
 local s7 = box7.panel.render()
--- ⚠️ **2026-10-07 改了口径**（用户原话：「"长期记录"也要默认显示哦」）：以前"一个字没写"
--- 连**那一块**都不发，刚装上的机器打开面板根本看不到「长期记录」这四个字。现在空账本
--- **照画一整片空格子**，那句人话也照说（只是全是 0）——表盘上的格子本来就该一直在。
+-- ⚠️ **Semantics changed 2026-10-07** (user: "'long-term record' should also display by default"): previously "no text written"
+-- meant **that whole block** wasn't emitted, so a freshly installed machine showed no "long-term record" at all. Now an empty ledger
+-- **draws a full grid of empty cells** and still shows the sentence (all zeros)—the watch-face grid should always be there.
 local hv7 = blk(s7, "heatmap")
 eq(hv7 ~= nil, true, "an empty ledger still draws the long-term block")
 eq(hv7.title, "长期记录", "…with its title (that is the whole point of this change)")
@@ -745,8 +745,8 @@ eq(card(s7, "long"), nil, "the long record card still needs two days of writing 
 eq(buttons(s7), "开始记录", "…so no long share button either")
 eq(hasText(s7, "还没开始。按「开始记录」，这一轮写了多少字、用了多久、什么速度，就都算起来了。"), true, "the idle notice is still there")
 eq(total(s7), "100 字", "the summary row survives on an otherwise empty screen")
--- ⚠️ 空账本 ＋ 没按过开始：**只剩本轮那条 0**（2026-10-07 起 idle 也画它），
--- 所以标题也回来了（有框就得有标题）。今日/长期两条仍然一条都不画。
+-- ⚠️ Empty ledger + never pressed start: **only the current-round 0 remains** (from 2026-10-07 idle draws it too),
+-- so the title is back too (a frame needs a title). Today/long-term entries still aren't drawn at all.
 eq(#cards(s7).items, 1, "…with only the idle round card above the summary")
 eq(cards(s7).title, "写作记录", "and the heading is back (there is a card to head)")
 box7.cmds.share_long() -- needs = "long" 不成立 → 不进那一屏
@@ -776,13 +776,13 @@ eq(small.value, "1,600", "both days counted")
 eq(small.stats[1].v, "2", "two days with writing")
 
 print("-- (23) 刚「继续」时的大数：旧的冻结值必须作废（2026-10-04 开窗目检抓出来的） --")
--- ⚠️ 这一条是**开窗看出来的**，不是想出来的：那天在 `:96` 上按下「继续」、当场打了 13 个字，
--- 卡上却写着 **0 字/分钟**。根因是 `shown = live or frozen_rate`——刚「继续」时样本还没攒够
--- `MIN_SPAN_MS`（10 秒），`average_rate` 返回 `nil`（Lua 里 `0` 是**真**、`nil` 才是假，所以
--- 兜底一定拿到那个冻结值）。「开始」那一支靠 `reset_round()` 早就清了同一个值，**只有
--- 「继续」漏了**——两颗按钮通向同一个 `running` 屏，屏幕上的数就该是同一个来路。
--- ⚠️ 摆出这一条的关键是**静置超过 60 秒**（比 `WINDOW_MS` 长）：窗口里一个样本都不剩，
--- `average_rate` 必然返回 `nil`，兜底那条路才走得出来（暂停 18 秒是摆不出来的）。
+-- ⚠️ This one was **found by watching the open window**, not imagined: that day on `:96`, pressed "resume", typed 13 chars on the spot,
+-- but the card said **0 chars/min**. Root cause is `shown = live or frozen_rate`—right after "resume" there aren't enough samples
+-- `MIN_SPAN_MS` (10 s), `average_rate` returns `nil` (in Lua `0` is **true**, `nil` is false, so
+-- the fallback always gets that frozen value). The "start" branch already cleared the same value via `reset_round()`; **only
+-- "resume" missed it**—both buttons lead to the same `running` screen, so the number on screen should come from the same source.
+-- ⚠️ The key to setting this up is **idling over 60 seconds** (longer than `WINDOW_MS`): no samples remain in the window,
+-- `average_rate` necessarily returns `nil`, so the fallback path is reachable (pausing 18 s won't do it).
 local _, box9 = load({ time = true, data = true })
 local cmds9 = box9.cmds
 cmds9.start()
@@ -810,16 +810,16 @@ end
 eq(bignum(s9), "300", "样本攒够之后才是真读数（60 字 / 12 秒）")
 
 print("-- (24) Δt 窗口：拖一下滑杆，下一枪就换算法（2026-10-04 加） --")
--- 用户 2026-10-04：「统计打字速度，不要统计全局的，应该统计某一个德尔塔t内的
--- 打字数量。这个德尔塔t可以在拓展的设置页面更改，默认为5秒。应该是一个托条，
--- 从1秒到1分钟可选。」
--- 那根滑杆长在「设置 → 拓展」上（`plugin.toml` 的 `[[settings]]`，形状见 `docs/11`），
--- 值由**宿主**写进 `plugin-settings/nota.stats.toml`；插件这一侧是从
--- `nota.settings.get("window_seconds")` **现读**的（这里桩的就是那个读数）。
+-- User 2026-10-04: "count typing speed, not global, but within a certain delta t.
+-- This delta t can be changed on the extension settings page, default 5 seconds. Should be a slider,
+-- selectable from 1 second to 1 minute."
+-- The slider lives on "Settings → Extensions" (`plugin.toml`'s `[[settings]]`, shape in `docs/11`),
+-- value written by the **host** into `plugin-settings/nota.stats.toml`; the plugin side **reads it live** from
+-- `nota.settings.get("window_seconds")` (that reading is what's stubbed here).
 --
--- ⚠️ `knobs` 这张表由**测试自己拿着**，改它就是"用户在设置页拖了一下"。
--- 这同时是"每一枪现读、不缓存"唯一的观测点：缓存了的话，第二次那两条断言
--- 会原封不动地拿到第一次的数——而那正是"拖完没反应"。
+-- ⚠️ The `knobs` table is **held by the test**; modifying it means "user dragged the slider on settings page".
+-- This is also the only observation point for "read live each shot, no caching": if cached, the second pair of assertions
+-- would get the first shot's numbers unchanged—which is exactly "no response after dragging".
 
 print("-- (24a) 窗口就按设置走，停了手它就是 0 --")
 local knobs = {}
@@ -834,8 +834,8 @@ for _ = 1, 4 do -- 每 2 秒 20 个字，跑 8 秒
 end
 eq(fields(s)["速度窗口"], "最近 5 秒", "没设过就是默认 5 秒（桩里那张表还是空的）")
 eq(bignum(s), "600", "窗口里那 6 秒的平均速度（60 字 / 6 秒 → 600 字/分钟）")
--- 停手 20 秒：字数一个不动，面板照开着（采样照收，只是每一枪 +0）。
--- ⚠️ 这一段是这一格**存在的理由**：用户要的是"此刻的手速"，不是"整整一分钟的平均"。
+-- Stop typing for 20 seconds: word count unchanged, panel stays open (sampling continues, each shot +0).
+-- ⚠️ This section is **the reason this cell exists**: the user wants "current typing speed", not "average over a whole minute".
 for _ = 1, 10 do
   t10 = t10 + 2000
   s = step(box10, t10, c10)
@@ -861,8 +861,8 @@ knobs.window_seconds = nil
 eq(fields(step(box10, t10 + 14000, c10))["速度窗口"], "最近 5 秒", "键没了也是默认 5 秒")
 
 print("-- (24c) 够不够出数是 min(Δt, 10 秒)，不是拿 10 秒卡 --")
--- ⚠️ 拿 10 秒去卡的话：默认那 5 秒档上大数字会**白白空 5 秒**（窗口都回看满了，
--- 却还不给数）；反过来，60 秒那一档也不会真的等满 60 秒才出数。
+-- ⚠️ If gated on 10 seconds: at the default 5-second setting the big number would **blank for 5 seconds** (window already full,
+-- yet no number); conversely, the 60-second setting wouldn't actually wait 60 seconds to show a number.
 local _, box11 = load({ time = true, data = true, settings = { window_seconds = 60 } })
 box11.cmds.start()
 local t11, c11 = 0, 100
@@ -876,7 +876,7 @@ for _ = 1, 4 do
 end
 eq(bignum(s), "600", "攒到 10 秒就出数（100 字 / 10 秒）")
 
--- 默认那 5 秒档（空表 → 5 秒）：攒够 5 秒就该出数，不用等 10 秒。
+-- Default 5-second setting (empty table → 5 s): once 5 seconds accumulate, a number should appear, no need to wait 10 s.
 local _, box12 = load({ time = true, data = true, settings = {} })
 box12.cmds.start()
 local t12, c12 = 0, 100

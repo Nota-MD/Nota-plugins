@@ -17,7 +17,7 @@
 3. 改动块的内容**从请求里那份文档里现取**——这样"逐字一致"一定成立，
    不用手工把文档抄进桩里（抄错一个字，验的就是"没找到"那条错路）。
 
-# 用法
+# Usage
 
 ```sh
 python3 tools/stub-openai.py            # 绑 127.0.0.1:8731
@@ -37,7 +37,7 @@ EOF
 ⚠️ **验完把用户那三个值改回去**（那一格动的是**用户的**密钥/地址/模型，
 不是测试夹具——`docs/06` §5.12 ③ 有同样的提醒）。
 
-# 模式（环境变量 `STUB_MODE`）
+# Mode (env var `STUB_MODE`)
 
 | 值 | 回答里的改动块 | 界面上该看到什么 |
 |---|---|---|
@@ -51,7 +51,7 @@ EOF
 `STUB_PORT` 换端口。请求原文会写进 `STUB_LOG`（默认 `/tmp/stub-openai-last.json`），
 用来核"插件到底送了什么上去"。
 
-# 流式（`docs/07` 第 58 项，2026-10-04 加）
+# Streaming (`docs/07` item 58, added 2026-10-04)
 
 `STUB_MODE=stream` 时**不管请求里写没写 `stream`**，都按 SSE 一段一段往外吐
 （一段 `data: {...}` ＋ 最后一行 `data: [DONE]`）。正文和围栏与 `replace` 那份
@@ -77,13 +77,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 PORT = int(os.environ.get("STUB_PORT", "8731"))
 MODE = os.environ.get("STUB_MODE", "replace")
 LOG = os.environ.get("STUB_LOG", "/tmp/stub-openai-last.json")
-# 流式每一小片写多少**字节**，以及两片之间停多久（见文件头那张表底下那段）。
+# How many **bytes** to write per stream chunk, and how long to pause between chunks (see the paragraph below the table at the top of the file).
 SLICE = int(os.environ.get("STREAM_SLICE", "23"))
 SLICE_PAUSE = float(os.environ.get("STREAM_PAUSE", "0.03"))
-# 一个 `data:` 帧里塞几个**字符**的正文（越小，界面上"一个个字往外冒"越明显）。
+# How many **characters** of body text to put in one `data:` frame (smaller = more visible "character-by-character" effect in the UI).
 DELTA_CHARS = int(os.environ.get("STREAM_DELTA", "5"))
 
-# 插件把文档嵌在系统消息里，两头是这两句（见 plugins/ai/main.lua 的 build_messages）。
+# The plugin embeds the document in the system message, wrapped by these two lines (see build_messages in plugins/ai/main.lua).
 开始 = "──── 当前文档全文开始 ────"
 结束 = "──── 当前文档全文结束 ────"
 
@@ -114,11 +114,11 @@ def 造回答(文档: str):
         return "我读了一遍，没什么要改的。", None
 
     if MODE == "insert":
-        # ⚠️ 形状是**一处改动**（外层数组）里包着两行，不是"两处改动"。
-        # 2026-09-24 这里写成 `["+ …", "+ …"]` 时，`拼回答` 的 `块 += h`
-        # 会把字符串按**字符**摊开，桩于是回了一堆单字行——界面上表现为
-        # "改动块里有 20 行既不 - 也不 +"。**那是桩写错了，不是解析器错了**
-        # （反过来还顺带验了坏行是真会数出来）。
+        # ⚠️ The shape is **one change** (outer array) containing two lines, not "two changes".
+        # On 2026-09-24, when this was written as `["+ …", "+ …"]`, `拼回答`'s `块 += h`
+        # would spread the string out by **character**, so the stub returned a bunch of single-character lines — in the UI this showed up as
+        # "the change block has 20 lines that are neither - nor +". **That was a stub bug, not a parser bug**
+        # (and conversely it also confirmed that bad lines really do get counted).
         return "我加了两句在末尾。", [["+ 这是桩加的第一句。", "+ 这是桩加的第二句。"]]
 
     if MODE == "twohunks":
@@ -133,14 +133,14 @@ def 造回答(文档: str):
     if MODE == "bad":
         if not 头:
             return "文档是空的。", None
-        # 中间那一行**不带标记**，插件该把它数成"坏行"并如实说出来。
+        # The middle line has **no marker**; the plugin should count it as a "bad line" and report it truthfully.
         return "我改了一句，顺便多打了一行。", [["- " + 头, "（这行是我手滑多打的）", "+ [改] " + 头]]
 
     if MODE == "dirty":
-        # 引一行**文档里根本没有**的话：应用必须失败，而且**一个字都不许动**。
+        # Quote a line that **does not exist at all** in the document: the apply must fail, and **not a single character may be touched**.
         return "我按记忆改了它。", [["- 这句文档里根本没有。", "+ 换成了这句。"]]
 
-    # replace（默认）
+    # replace (default)
     if not 头:
         return "文档是空的，我先加一句。", ["+ 桩加的第一句。"]
     return "我把第一句改短了。", [["- " + 头, "+ [改] " + 头]]
@@ -180,9 +180,9 @@ def 切帧(回答: str, 模型: str):
             "model": 模型,
             "choices": [{"index": 0, "delta": {"content": 片}, "finish_reason": None}],
         }
-        # ⚠️ 帧尾是**两个**换行（SSE 的规矩），最后一帧的 `[DONE]` 也是。
+        # ⚠️ The frame ends with **two** newlines (the SSE rule); the final frame's `[DONE]` is too.
         帧.append("data: " + json.dumps(体, ensure_ascii=False) + "\n\n")
-    # 收尾那两帧：一个空 delta＋finish_reason，一个 `[DONE]`。真服务也是这么发的。
+    # The two closing frames: one empty delta + finish_reason, one `[DONE]`. The real service sends these too.
     尾 = {
         "id": "stub-1",
         "object": "chat.completion.chunk",
@@ -213,10 +213,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.send_header("cache-control", "no-cache")
-        # ⚠️ 分块传输，**不写 content-length**：长度这会儿还不知道（而且这正是
-        # 流式的全部意义）。写了 content-length 的话 ureq 会等够那么多字节，
-        # "边打边出"就退化成"一次到齐"——而那种退化在界面上的表现是
-        # "这个功能好像没生效"，很难一眼看出是桩写错了。
+        # ⚠️ Chunked transfer, **no content-length**: the length isn't known yet (and that's exactly
+        # the whole point of streaming). If content-length were set, ureq would wait for that many bytes,
+        # and "output as you type" would degrade into "all at once" — and that degradation shows up in the UI as
+        # "this feature doesn't seem to work", which is hard to spot as a stub bug at a glance.
         self.send_header("transfer-encoding", "chunked")
         self.end_headers()
         for i in range(0, len(原始), SLICE):
@@ -254,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
         if 流式:
             self._send_stream(切帧(回答, 模型))
             return
-        # 形状照 OpenAI 抄（插件只读 choices[1].message.content，别的不看）。
+        # Shape copied from OpenAI (the plugin only reads choices[1].message.content, nothing else).
         体 = {
             "id": "stub-1",
             "object": "chat.completion",

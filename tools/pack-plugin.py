@@ -10,16 +10,16 @@
 
 用法::
 
-    # 1. 造一把签名钥匙（只做一次）。⚠️ 私钥要自己保管好，别提交进仓库。
+    # 1. Create a signing key (one-time). ⚠️ Keep the private key safe; never commit it.
     python3 tools/pack-plugin.py --new-key ~/nota-签名钥匙.pem
 
-    # 2. 打包 + 签名（输出 plugins/git/… 同级的 git-0.1.0.nota-plugin）
+    # 2. Pack + sign (outputs git-0.1.0.nota-plugin next to plugins/git/…)
     python3 tools/pack-plugin.py plugins/git --key ~/nota-签名钥匙.pem
 
-    # 3. 不签名也打得出来（开发时互相传着试，装的时候会显示「未签名」）
+    # 3. Can also pack unsigned (for dev sharing; install shows "unsigned")
     python3 tools/pack-plugin.py plugins/git
 
-    # 4. 只想看看别人给的包是谁签的、内容改过没有
+    # 4. Just inspect who signed a given package and whether contents changed
     python3 tools/pack-plugin.py --verify 别人给的.nota-plugin
 
 依赖：`openssl`（签名与验签都靠它；`ed25519` 是 OpenSSL 3 的内置算法）。
@@ -37,22 +37,22 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-# ── 与宿主那侧对齐的常量 ──────────────────────────────────────────────────
-# ⚠️ 这几个名字**两处实现必须一字不差**：读的一侧在
-# `src-tauri/src/plugin/package.rs`（`清单文件` / `签名文件` / `包后缀`）。
+# ── Constants shared with the host side ──────────────────────────────────
+# ⚠️ These names **must match exactly** in both implementations: the reading side is in
+# `src-tauri/src/plugin/package.rs` (`清单文件` / `签名文件` / `包后缀`).
 清单文件 = "plugin.toml"
 签名文件 = "nota-signature.toml"
 包后缀 = ".nota-plugin"
 
-# 上限（与 `package.rs` 里那三条一致）。宿主先全解到内存里再验签，
-# 所以这几条是防 zip 炸弹的：一个 4 KiB 的包能解出几个 GB。
+# Limits (must match the three in `package.rs`). The host fully extracts into memory before verifying,
+# so these guard against zip bombs: a 4 KiB package could expand to several GB.
 总上限 = 32 * 1024 * 1024
 单文件上限 = 16 * 1024 * 1024
 条目上限 = 2048
 名字上限 = 512
 
-# 打进包里**不带**的东西：点开头的（.git / .DS_Store）、编辑器缓存、以及签名文件
-# 自己（它是"附加在包上的"，不是载荷的一部分——见 docs/11 §1.6）。
+# Excluded from the package: dotfiles (.git / .DS_Store), editor caches, and the signature file
+# itself (it is "attached to the package", not part of the payload — see docs/11 §1.6).
 跳过目录名 = {"__pycache__", "node_modules"}
 
 
@@ -108,8 +108,8 @@ def 跑(cmd: list[str], **kw) -> bytes:
     return p.stdout
 
 
-# 把 32 字节原始公钥包成 PEM 用的 SPKI 前缀（Ed25519 的固定头，RFC 8410）。
-# 就是 `302a300506032b6570032100` + 公钥那 32 字节。
+# SPKI prefix to wrap the 32-byte raw public key as PEM (fixed Ed25519 header, RFC 8410).
+# i.e. `302a300506032b6570032100` + the 32-byte public key.
 SPKI前缀 = bytes.fromhex("302a300506032b6570032100")
 
 
@@ -181,8 +181,8 @@ def 干活_打包(args: argparse.Namespace) -> int:
     if not 文件们:
         sys.exit("✗ 这个目录里没有可打包的文件")
 
-    # 清单里的 id / version 决定输出文件名。**只读、不改**：打得出来的包
-    # 与目录里的清单必须一致，不然"我打的包怎么装不上"就是从这里来的。
+    # The manifest's id / version determine the output filename. **Read-only, no modification**: the packed output
+    # must match the manifest in the directory, otherwise "why won't my package install" originates here.
     id_, 版本 = "", ""
     for 行 in (源 / 清单文件).read_text(encoding="utf-8").splitlines():
         行 = 行.strip()
@@ -203,8 +203,8 @@ def 干活_打包(args: argparse.Namespace) -> int:
         if args.key:
             with tempfile.TemporaryDirectory() as 临时目录:
                 块 = 签名块(Path(args.key), 摘要值, Path(临时目录))
-            # ⚠️ 顺序无关（宿主按路径排序后算摘要，且签名文件不参与摘要），
-            # 放在最后只是"一眼能看出它是附加的"。
+            # ⚠️ Order doesn't matter (the host sorts by path before computing the digest, and the signature file is excluded from the digest),
+            # placing it last just makes it obvious at a glance that it's attached.
             z.writestr(签名文件, 块)
             print(f"· 已签名（指纹 {块.split('key_id =')[1].split(chr(34))[1]}）")
         else:
@@ -219,7 +219,7 @@ def 干活_验证(args: argparse.Namespace) -> int:
     with zipfile.ZipFile(包) as z:
         名字 = z.namelist()
         if 签名文件 not in 名字:
-            # ⚠️ 这不是失败：开发态的包本来就可以不签（宿主照样装，只是标"未签名"）。
+            # ⚠️ This is not a failure: dev packages may legitimately be unsigned (the host still installs them, just marked "unsigned").
             print("· 这个包没有签名（未签名 ≠ 坏的）")
             return 0
         载荷 = [(n, z.read(n)) for n in 名字 if n != 签名文件]

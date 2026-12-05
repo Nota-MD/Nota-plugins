@@ -1,87 +1,87 @@
--- Git 插件的**差异预览那一半**（2026-09-29 从 `main.lua` 拆出来）。
+-- The **diff-preview half** of the Git plugin (split out of `main.lua` on 2026-09-29).
 --
--- 拆它的理由只有行数一条：`main.lua` 到了 997 行，离本仓 `.lua` 的硬上限
--- 1000（`docs/09` §4）只剩三行，而按用户 2026-09-29 那条新尺子
---（「不要每个代码文件都 1000 行，998 行这样……比如 300、500、800 这样，根据功能拆分」）
--- 它本来就该拆。**内容一个字节没改**，只是搬了家。
+-- The only reason for splitting: `main.lua` reached 997 lines, leaving just three lines below this repo's hard limit
+-- of 1000 (`docs/09` §4), and per the user's new rule from 2026-09-29
+-- ("don't make every code file 1000 lines, 998 lines like that... e.g. 300, 500, 800, split by function")
+-- it should have been split anyway. **Not a single byte of content changed**, it just moved.
 --
--- # 这条缝在哪儿
+-- # Where the seam is
 --
--- 「**把 git 的输出翻成面板能画的东西**」这一整块是自成一家：它只吃
--- `nota` 与一段差异文本，回一串内容块，不碰任何选择状态。留在 `main.lua` 里的
--- 是另一半——**提交树、改动列表、命令、生命周期**，那些要读写 `picked` /
--- `compared` / `show_graph` 这些"用户点了哪儿"的状态。
+-- "**Translate git output into something the panel can draw**" is a self-contained block: it only takes
+-- `nota` and a diff text, returns a list of content blocks, and touches no selection state. What stays in `main.lua`
+-- is the other half — **commit tree, change list, commands, lifecycle** — which reads/writes `picked` /
+-- `compared` / `show_graph`, the "where the user clicked" state.
 --
--- ⚠️ `why_of` / `run_diff` / `diff_section` 三样**提交树那一半也在用**
---（`bond_action` / `review_blocks` 里），所以它们跟着搬过来之后要从 `M` 上取
--- ——`main.lua` 顶上有一行别名把原名接回去，调用点一个没改。
+-- ⚠️ `why_of` / `run_diff` / `diff_section` are **also used by the commit-tree half**
+-- (in `bond_action` / `review_blocks`), so after moving them here they must be taken from `M`
+-- — `main.lua` has an alias at the top that maps the original names back, so no call site changed.
 --
--- ⚠️ 与 `plugins/stats/*.lua` 那几份同一个路子（`require`，插件多文件，
--- `docs/12` §5.9）：**变量名一律 ASCII**，中文只许出现在注释和字符串里。
+-- ⚠️ Same approach as `plugins/stats/*.lua` (`require`, multi-file plugin,
+-- `docs/12` §5.9): **variable names are all ASCII**, Chinese only in comments and strings.
 --
--- ⚠️ 这份**不认识 `nota` 的全局**：`nota` 一律当参数递进来，`T` 走 `bind_text`
---（模块级的字符串本来就不该等到 `nota` 到手，同 `main.lua` 顶上那段）。
+-- ⚠️ This file **does not know `nota`'s globals**: `nota` is always passed in as a parameter, `T` goes through `bind_text`
+-- (module-level strings shouldn't wait for `nota` anyway, same as the block at the top of `main.lua`).
 
 local M = {}
 
---- 文案取用器。默认原样返回——模块级的字符串不该等 `nota`。
+--- Text getter. Returns input as-is by default — module-level strings shouldn't wait for `nota`.
 local T = function(s) return s end
 
---- 把真取用器接进来。`main.lua` 在 `on_load` 里调（那时 `nota` 才到手）。
+--- Wire in the real getter. `main.lua` is called in `on_load` (that's when `nota` becomes available).
 function M.bind_text(f)
   T = f
 end
 
--- ── 差异预览（2026-09-25 加，2026-09-26 补齐上下文）─────────────────────
+-- ── Diff preview (added 2026-09-25, context completed 2026-09-26) ─────────────────────
 --
--- 用户要的是「**标红/绿文本来标记是删除还是添加**」（2026-09-25），
--- 2026-09-26 又点名「**照 Folio 那个 Git 拓展的形状来**」——每一行分档上色
---（加 / 删 / `@@` 段头 / 文件信息），上下文行不上色
---（`extensions/git/fo-git-panel-diff.c`）。所以取的是**完整的** unified diff：
--- 文件头、`@@`、上下文、增删，一屏里读起来跟终端里那份一样。
+-- The user wanted "**red/green text to mark deletions vs additions**" (2026-09-25),
+-- and on 2026-09-26 specified "**follow the shape of Folio's Git extension**" — color each line by category
+-- (added / removed / `@@` hunk header / file info), context lines uncolored
+-- (`extensions/git/fo-git-panel-diff.c`). So we take the **full** unified diff:
+-- file headers, `@@`, context, additions/removals — reads like the terminal output in one screen.
 --
--- 红绿由宿主画（`kind = "diff"` + 行上的 `op`），翻译在 `nota.diff.parse_unified`
---（宿主）——那边跟"哪一行是文件头、哪一行是被删掉的内容"较劲（一份真 diff 里会
--- 长出 `--- 分隔线` 这种看着像文件头的正文行），有用例按着，见 `docs/13` §8.5。
+-- Red/green is drawn by the host (`kind = "diff"` + `op` on lines), translation is in `nota.diff.parse_unified`
+-- (host) — that side wrestles with "which line is a file header, which is removed content" (a real diff can
+-- contain body lines like `--- 分隔线` that look like file headers); covered by test cases, see `docs/13` §8.5.
 --
--- ⚠️ `show_diff` 是**模块级**的显示开关，不是数据：上面那条"刻意不缓存任何 git
--- 数据"说的是别存 git 的输出（存了就会显示几分钟前的改动），而"要不要画差异"
--- 关了面板再打开还保持着，正是用户期望的。
+-- ⚠️ `show_diff` is a **module-level** display toggle, not data: the rule above "deliberately cache no git
+-- data" means don't store git output (storing it would show changes from minutes ago), whereas "whether to draw the diff"
+-- persisting across panel close/reopen is exactly what the user expects.
 
---- 一块差异最多画几行（每份文件 / 全部加起来）。
+--- Max lines to draw per diff (per file / total).
 --
--- 三个理由：面板只有 260px 宽（画多了就是一片红绿墙，用户照样得滚）、宿主给一层
--- 内容块的上限是 200 项（`ui.rs::面板节点上限`）、以及**上下文行也占额度**——
--- git 默认每个改动前后各带 3 行（我们显式写 `-U3`），一个小改动就是十来行，
--- 额度得按**画出来的行**算，不能再按"红绿行"算。每份文件一块这个切法本身
--- 也保证了不会撞宿主那道上限。
+-- Three reasons: the panel is only 260px wide (too much is a wall of red/green, user still has to scroll), the host caps
+-- content blocks at 200 items (`ui.rs::面板节点上限`), and **context lines also count** —
+-- git includes 3 lines of context around each change by default (we explicitly pass `-U3`), so a small change is a dozen lines;
+-- the budget must be counted in **drawn lines**, not "red/green lines". Splitting one block per file
+-- also guarantees we never hit the host's cap.
 local MAX_PER_FILE = 80
 local MAX_TOTAL = 200
 
---- 「差异这块画不画」。⚠️ 它是**显示开关，不是数据**——`main.lua` 顶上那条
---- "刻意不缓存任何 git 数据"说的是别存 git 的输出（存了就会显示几分钟前的改动），
---- 而"要不要画差异"关了面板再打开还保持着，正是用户期望的。
+--- "Whether to draw the diff". ⚠️ It's a **display toggle, not data** — the rule at the top of `main.lua`
+--- "deliberately cache no git data" means don't store git output (storing it would show changes from minutes ago),
+--- whereas "whether to draw the diff" persisting across panel close/reopen is exactly what the user expects.
 ---
---- ⚠️ 状态在**本模块**里，`main.lua` 只经 `M.show()` / `M.toggle()` 读写——
---- 两边各存一份就会出现"按钮上写着 Hide、面板里却没画"。
+--- ⚠️ State lives in **this module**; `main.lua` only reads/writes it via `M.show()` / `M.toggle()` —
+--- two copies would cause "button says Hide but panel draws nothing".
 local show_diff = true
 
---- 现在画不画差异。
+--- Whether the diff is currently drawn.
 function M.show()
   return show_diff
 end
 
---- 翻一下，返回翻完的值（`toggle_diff` 那条命令用）。
+--- Toggle and return the new value (used by the `toggle_diff` command).
 function M.toggle()
   show_diff = not show_diff
   return show_diff
 end
 
---- git 调用失败时该显示的那句话。`what` 是那条命令的名字（"git diff"）。
+--- The message to show when a git call fails. `what` is the command name ("git diff").
 --
--- ⚠️ 别写成 `r.stderr ~= "" and r.stderr or "…"`：Lua 里空串是**真**，
--- 那个写法在 stderr 为空时会返回空串，等于把原因吞了。（踩过一次，
--- 这条注释就留在这儿别挪。）
+-- ⚠️ Don't write `r.stderr ~= "" and r.stderr or "…"`: in Lua an empty string is **truthy**,
+-- so that form returns an empty string when stderr is empty, swallowing the reason. (Hit this once,
+-- Leave this comment here; don't move it.)
 local function why_of(r, what)
   if r.stderr == nil or r.stderr == "" then
     return T("%s exited with a non-zero status", what)
@@ -89,16 +89,16 @@ local function why_of(r, what)
   return r.stderr
 end
 
---- 跑一条 git（差异那条路上的公共部分）：成功给文本，失败给 `(nil, 原因)`。
+--- Run a git command (the shared part of the diff path): return text on success, `(nil, 原因)` on failure.
 --
--- ⚠️ `--no-color` 和 `-U3` 是**每一条差异命令都要带的**，所以直接写在这儿：
--- `-U3` 是 git 的默认上下文行数，写出来是因为**界面上看到的东西取决于它**
---（改了哪几行紧挨着的是谁），而默认值有机会被 `diff.context` 之类的配置改掉
--- ——那样"面板里显示几行上下文"就成了"看用户 git 配置"，
--- 两个人打开同一份仓库看到的不一样。
+-- ⚠️ `--no-color` and `-U3` are **required for every diff command**, so they're written here directly:
+-- `-U3` is git's default context line count; it's spelled out because **what's shown in the UI depends on it**
+-- (which changed lines are adjacent to which), and the default can be overridden by config such as `diff.context`
+-- —then "how many context lines the panel shows" becomes "depends on the user's git config",
+-- and two people opening the same repo see different things.
 --
--- ⚠️ 路径转义那件事（`core.quotePath`）宿主已经在 `run_git` 里统一处理了，
--- 这里不用管——不处理的话中文文件名在差异里是一串 `\344\270\255`。
+-- ⚠️ Path escaping (`core.quotePath`) is already handled uniformly by the host in `run_git`,
+-- so no need to handle it here—otherwise Chinese filenames appear as a string of `\344\270\255` in the diff.
 local function run_diff(nota, argv)
   local full = { argv[1], "--no-color", "-U3" }
   for i = 2, #argv do
@@ -111,17 +111,17 @@ local function run_diff(nota, argv)
   return nil, why_of(r, "git diff")
 end
 
---- 取一次「工作区 vs 最后一次提交」的差异。返回 `(文本, 错因)`。
+--- Fetch the diff of "working tree vs last commit" once. Returns `(文本, 错因)`.
 --
--- ⚠️ 用 `HEAD`，不用裸的 `diff`：裸 `git diff` 是"工作区 vs 暂存区"，而这个
--- 面板上那颗「提交…」会先 `add -A`——一旦暂存过，裸 diff 就是空的，
--- 用户看到的是"改动列表里明明有东西、差异里却什么都没有"。
--- `HEAD` 把已暂存的和没暂存的一起算进来。
--- 仓库还没有第一次提交时 `HEAD` 不存在（git 报"有歧义的参数 'HEAD'"），
--- 那就退回裸 diff——那时候暂存区里也不可能有东西，两者等价。
+-- ⚠️ Use `HEAD`, not bare `diff`: bare `git diff` is "working tree vs index", whereas this
+-- panel's "Commit…" button runs `add -A` first—once staged, bare diff is empty,
+-- and the user sees "the change list clearly has entries, but the diff shows nothing".
+-- `HEAD` includes both staged and unstaged changes.
+-- When the repo has no first commit yet, `HEAD` doesn't exist (git reports "ambiguous argument 'HEAD'"),
+-- so fall back to bare diff—at that point the index can't have anything either, so the two are equivalent.
 --
--- ⚠️ **不要**改写成 `nota.git.diff(false)`：那个 helper 的 argv 写死在
--- `lua/api/git.rs` 里（只有 `--no-color` 和可选的 `--cached`），给不了 `HEAD`。
+-- ⚠️ **Do not** rewrite as `nota.git.diff(false)`: that helper's argv is hardcoded in
+-- `lua/api/git.rs` (only `--no-color` and optional `--cached`), and can't take `HEAD`.
 local function get_diff(nota)
   local text = run_diff(nota, { "diff", "HEAD" })
   if text then
@@ -130,22 +130,22 @@ local function get_diff(nota)
   return run_diff(nota, { "diff" })
 end
 
---- 差异那几块：每份文件一条标题 + 一整块 unified diff（含上下文与文件头）。
+--- The diff blocks: one heading per file + one unified diff block (including context and file headers).
 --
--- `text` 是**已经取回来的**差异文本（取的那一步在 `get_diff` / `run_diff`
--- 那一侧，这里只负责翻译成内容块）。
--- `cmd` = "要看全的话在终端跑哪一句"。它进的是底下那两句截断提示——
--- ⚠️ 2026-09-26 起它是**参数**而不是写死的 `git diff HEAD`：提交树上点出来的
--- 那一对得说 `git diff 甲 乙`，否则照着提示敲会得到另一样东西。
--- `untracked` = 改动列表里未跟踪的文件有几个。**它们不在 `git diff HEAD` 里**
---（git 还不认识它们），不说一句的话，"列表里有个新文件、差异里找不到"
--- 看着就像个 bug。历史差异没有这个问题（传 0）。
+-- `text` is the **already-fetched** diff text (the fetching step is on the `get_diff` / `run_diff`
+-- side; here we only translate it into content blocks).
+-- `cmd` = "which command to run in the terminal to see everything". It feeds the two truncation hints below—
+-- ⚠️ Since 2026-09-26 it's a **parameter** rather than hardcoded `git diff HEAD`: the pair clicked from the commit tree
+-- must say `git diff 甲 乙`, otherwise following the hint yields something different.
+-- `untracked` = number of untracked files in the change list. **They are not in `git diff HEAD`**
+-- (git doesn't know them yet); without a note, "there's a new file in the list but it's missing from the diff"
+-- looks like a bug. Historical diffs don't have this problem (pass 0).
 local function diff_blocks(nota, text, cmd, untracked)
   local files = nota.diff.parse_unified(text)
   local blocks = {}
 
-  -- 总行数先数出来：中途 break 掉之后再数就不全了，而"一共多少行"正是
-  -- 用户判断"要不要去终端看"的依据。
+  -- Count the total lines first: counting after an early break is incomplete, and "how many lines total" is exactly
+  -- the user's basis for deciding "should I go look in the terminal".
   local total = 0
   for _, f in ipairs(files) do
     total = total + #f.lines
@@ -153,9 +153,9 @@ local function diff_blocks(nota, text, cmd, untracked)
 
   local drawn, skipped = 0, 0
   for i, f in ipairs(files) do
-    -- ⚠️ 全局额度用完了就**不再往下开**。一开始是"继续开、只是不画行"，
-    -- 结果一个改动多的仓库（Nota 自己就是）后面四十份文件全变成
-    -- 一条标题 + 一句"还有 N 行没画"——那片桩子比一句话还长，而且没有用。
+    -- ⚠️ Once the global quota is used up, **stop opening more**. Originally it was "keep opening, just don't draw lines",
+    -- but then in a repo with many changes (Nota itself), the next forty files all became
+    -- a title + one line "N more lines not drawn" — that block of stubs is longer than a single sentence and useless.
     if drawn >= MAX_TOTAL then
       skipped = #files - i + 1
       break
@@ -169,10 +169,10 @@ local function diff_blocks(nota, text, cmd, untracked)
     end
     blocks[#blocks + 1] = { kind = "heading", text = title }
 
-    -- ⚠️ 2026-09-26 起**没有"没有行可画"那一档了**。从前二进制文件与只改了
-    -- 文件模式的那种在这里画一句"没有行可画"；现在它们也有三行可看
-    --（`diff --git` / `index` / `Binary files … differ`），而"这份没法按行比"
-    -- 正是 git 自己那句话说的——它比我们再写一句中文准，也不用翻译。
+    -- ⚠️ As of 2026-09-26 there is **no more "no lines to draw" tier**. Previously binary files and files with only
+    -- mode changes drew a line "no lines to draw" here; now they also have three lines to show
+    -- (`diff --git` / `index` / `Binary files … differ`), and "this can't be compared line by line"
+    -- is exactly what git's own message says — it's more accurate than us writing another Chinese sentence, and no translation needed.
     local items, per = {}, 0
     for _, line in ipairs(f.lines) do
       if drawn < MAX_TOTAL and per < MAX_PER_FILE then
@@ -230,15 +230,15 @@ local function diff_blocks(nota, text, cmd, untracked)
   return blocks
 end
 
---- 一段"带标题的差异"：标题 + 颜色说明 + 那一份差异。
+--- A "titled diff": title + color legend + that one diff.
 ---
---- 三处地方要画同一套排版（工作区那一份、历史那一对、编辑区那一份），所以只写
---- 一遍。⚠️ 那句颜色说明**每次都要说**：换了一对提交之后看到的还是同一套红绿蓝
---- 灰，而界面上别的地方没有解释过它们。
+--- Three places draw the same layout (the working-tree one, the historical pair, the editor one), so write it
+--- once. ⚠️ That color legend **must be stated every time**: after switching to another pair of commits you still see the same red/green/blue
+--- gray, and nowhere else in the UI explains them.
 ---
---- ⚠️ **必须在 `diff_blocks` 之后**：那个是 `local function`，写在它前面的话这里的
---- `diff_blocks(...)` 会被编译成**全局**查找——加载照样成功，一画差异就报
---- "attempt to call a nil value"。2026-09-26 拿假宿主跑真代码时撞出来的。
+--- ⚠️ **Must come after `diff_blocks`**: that one is `local function`; if written before it, the
+--- `diff_blocks(...)` here gets compiled as a **global** lookup — loading still succeeds, but drawing a diff reports
+--- "attempt to call a nil value". Hit on 2026-09-26 when running real code with a fake host.
 local function diff_section(nota, title, text, why, cmd, untracked)
   local out = {
     { kind = "heading", text = title },
@@ -254,12 +254,12 @@ local function diff_section(nota, title, text, why, cmd, untracked)
   return out
 end
 
--- ── 转出 ──────────────────────────────────────────────────────────────────
+-- ── Exports ──────────────────────────────────────────────────────────────────
 --
--- ⚠️ 这四行**必须在最后**：上面那几个 `local function` 是按"谁调谁"的顺序写的
---（`diff_section` 调 `diff_blocks`，写在它前面会被编译成**全局**查找——加载照样成功，
--- 一画差异就报 "attempt to call a nil value"，2026-09-26 撞出来过）。
--- 转出放在文件尾，那个顺序就一个字没动。
+-- ⚠️ These four lines **must be last**: the `local function` above are written in "who calls whom" order
+-- (`diff_section` calls `diff_blocks`; if written before it, it gets compiled as a **global** lookup — loading still succeeds,
+-- but drawing a diff reports "attempt to call a nil value", hit on 2026-09-26).
+-- Putting the exports at the end of the file leaves that order untouched.
 
 M.why_of = why_of
 M.run_diff = run_diff

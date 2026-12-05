@@ -1,17 +1,17 @@
-# AI 助手插件（内置）。
+# AI assistant plugin (built-in).
 #
-# 走**任何 OpenAI 兼容的接口**：官方 API、中转站、以及跑在自己机器上的
-# Ollama / LM Studio 都是同一条路。地址、模型、密钥由用户在面板里自己填。
+# Goes through **any OpenAI-compatible endpoint**: official API, proxies, and ones running on your own machine
+# Ollama / LM Studio all take the same path. Address, model, and key are filled in by the user in the panel.
 #
-# ⚠️ **密钥是明文存的**，在 `~/.config/nota/plugin-settings/nota.ai.toml`
-# （文件 0600、目录 0700）。为什么不做加密、以及它到底挡得住谁，
-# 见 `docs/12` §插件设置为什么不加密。一句话：挡的是同机器上的其他用户，
-# 挡不住能读你这个账号文件的人——那本来也挡不住。
+# ⚠️ **The key is stored in plaintext**, in `~/.config/nota/plugin-settings/nota.ai.toml`
+# (file 0600, directory 0700). Why no encryption, and who it actually protects against,
+# see `docs/12` §Why plugin settings are not encrypted. In one sentence: it protects against other users on the same machine,
+# but not against anyone who can read your account files—that was never preventable anyway.
 #
-# 申请 `document.write` 是因为"把 AI 的回答写进文档"是这个插件的主用法。
-# 但**写之前一定要让用户看见要写什么**——见 main.lua 顶部那条设计原则，
-# 以及 `apply_patch` 命令的注释：回答里那段改动先画成一块 diff，
-# 用户点了「应用改动」才动文档。
+# `document.write` is requested because "writing the AI's answer into the document" is this plugin's main use.
+# But **the user must always see what will be written before it is written**—see the design principle at the top of main.lua,
+# and the comment on the `apply_patch` command: the change in the answer is first drawn as a diff,
+# and the document is modified only after the user clicks "Apply changes".
 
 [plugin]
 id          = "nota.ai"
@@ -24,11 +24,11 @@ license     = "BSD-2-Clause"
 authors     = ["Leo Lee"]
 entry       = "main.lua"
 
-# 这个插件认哪些界面语言。一写就**参与语言协商**：应用语言在这张清单里 → 用
-# `lang/<那一份>.toml`；不在 → **用英语**，并在插件栏/面板上说明「此插件不支持
-# 您的语言」。细节见 `src-tauri/src/lua/api/i18n.rs` 文件头。
-# ⚠️ 必须含 `en`（没命中时的兜底，缺了宿主判这份清单不合法）；清单里的语言不要求
-# 有对应文件（没有就是"这个语言下全是原文"）。不写 `langs` 就不协商。
+# Which UI languages this plugin recognizes. Declaring this **participates in language negotiation**: if the app language is in this list → use
+# `lang/<那一份>.toml`; if not → **use English**, and state in the plugin bar/panel that "this plugin does not support
+# your language". See the header of `src-tauri/src/lua/api/i18n.rs` for details.
+# ⚠️ Must include `en` (the fallback when nothing matches; without it the host deems this list invalid); languages in the list do not require
+# a corresponding file (if absent, "everything is the original text under that language"). Without `langs`, no negotiation occurs.
 langs = ["zh-CN", "en"]
 
 capabilities = [
@@ -44,27 +44,27 @@ capabilities = [
   "ui.menu",         # 「插件」菜单里那五个预设 ＋「新对话」
 ]
 
-# 插件更新仓库。一份 latest.json 可以同时描述多个插件；宿主按 id 取本插件那一项。
+# Plugin update repository. A single latest.json can describe multiple plugins; the host picks this plugin's entry by id.
 [update]
 manifest = "https://github.com/Nota-MD/Nota-plugins/releases/latest/download/latest.json"
 
-# ── 请宿主画的那几格设置（2026-10-10 加）────────────────────────────────
+# ── The settings cells the host is asked to draw (added 2026-10-10) ────────────────
 #
-# 用户原话：「**API等设置专门放一个窗口**」。
+# User's own words: "**Put API and other settings in a dedicated window**".
 #
-# 在那之前这五格是**插件自己在面板里画的**（最下面五行现状 ＋ 五颗带 prompt 的
-# 按钮）：地址、模型、密钥、可读上限、"边生成边显示"。问题是① 它们常驻在聊天的
-# 一栏里、占掉半屏；② 用户得先学会"这个插件把设置藏在自己面板底下"。
-# 现在由宿主画在「设置 → 拓展」那一页上——那本来就是**这扇窗里属于插件的地方**。
+# Before that, these five cells were **drawn by the plugin itself in the panel** (the bottom five rows of current state + five buttons with prompts):
+# address, model, key, readable limit, "show as it generates". The problems were ① they permanently occupied a column in the chat,
+# taking up half the screen; ② users had to first learn that "this plugin hides its settings under its own panel".
+# Now the host draws them on the "Settings → Extensions" page—which is exactly **where plugins belong in this window**.
 #
-# ⚠️ 声明 `[[settings]]` 必须同时申请 `settings.own`（上面能力表里有）：
-# 宿主写的就是 `plugin-settings/nota.ai.toml` 那份文件，没申请却从旁边写
-# 等于绕过能力表开一个口子（判据在 `plugin/settings_decl.rs::check_settings`）。
+# ⚠️ Declaring `[[settings]]` requires also requesting `settings.own` (present in the capability table above):
+# the host writes the `plugin-settings/nota.ai.toml` file; writing it from the side without requesting
+# would be opening a hole that bypasses the capability table (the criterion is in `plugin/settings_decl.rs::check_settings`).
 #
-# ⚠️ 键名与插件里那五个常量**逐字相同**（`util.lua` 的 `KEY_*`）——
-# 它们是同一份文件上同一批键，两个写者（从前的插件、现在的宿主）读的必须是同一格。
-# ⚠️ `label` / `help` / `placeholder` 写**英语原文**，译文进 `lang/zh-CN.toml`
-# （键就是原文），规矩见 `docs/11`「给拓展做一格设置」。
+# ⚠️ Key names are **verbatim identical** to the five constants in the plugin (`util.lua`'s `KEY_*`)—
+# they are the same keys on the same file; both writers (the former plugin, the current host) must read the same cell.
+# ⚠️ `label` / `help` / `placeholder` are written in **English source text**; translations go in `lang/zh-CN.toml`
+# (the key is the source text); for the rules see `docs/11` "Making a settings cell for an extension".
 
 [[settings]]
 key         = "base_url"
@@ -86,8 +86,8 @@ kind        = "text"
 label       = "API key"
 help        = "Sent only to the address above. Local models (Ollama / LM Studio) usually need no key — any value will do."
 placeholder = "sk-…"
-# ⚠️ 遮屏**只管显示**：这份设置文件是明文的（`docs/12` §插件设置为什么不加密）。
-# 它挡的是"旁边的人从肩膀上看见"，不是"能读你文件的人"。
+# ⚠️ Masking **only affects display**: this settings file is plaintext (`docs/12` §Why plugin settings are not encrypted).
+# It protects against "someone beside you seeing over your shoulder", not against "someone who can read your files".
 secret      = true
 
 [[settings]]

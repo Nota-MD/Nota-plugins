@@ -1,46 +1,46 @@
--- 写作统计的**面板内容**：② 小字数据概览 与 ④ 记录卡（2026-10-04 从 `main.lua` 拆出）。
+-- Panel content for writing stats: ② small-text data overview and ④ record cards (split from `main.lua` on 2026-10-04).
 --
--- 拆它的尺子与 `ticks.lua` 那一次**同一条**、只是换了个数：这一批（把面板改成运动
--- 手表那套版式）改完，`main.lua` 又顶到了 1055 行，而 `.lua` 的硬上限是 1000
--- （`docs/09` §4）。挑中这一段是因为它是**整份插件里唯一不持有状态**的一截：
--- 它只读别人算好的数、只往外发字段（`kind = "fields"` / `kind = "cards"`），搬它
--- 动不到任何一条时间线。
+-- The ruler for this split is the **same one** as `ticks.lua`, just with a different number: after this batch (converting the panel to the sports
+-- watch layout), `main.lua` hit 1055 lines again, while `.lua`'s hard limit is 1000
+-- (`docs/09` §4). This section was chosen because it is the **only part of the whole plugin that holds no state**:
+-- it only reads numbers computed elsewhere and only emits fields (`kind = "fields"` / `kind = "cards"`); moving it
+-- cannot affect any timeline.
 --
--- ⚠️⚠️ **变量名一律用 ASCII，中文只许出现在注释和字符串里**（同 `main.lua` 顶上
--- 那一条）：Lua 的标识符不许有非 ASCII 字符，写了是**语法错误**，症状是整份插件
--- 加载失败、面板和菜单一起消失。
+-- ⚠️⚠️ **Variable names must be ASCII; Chinese is only allowed in comments and strings** (same as the rule at the top of `main.lua`
+-- ): Lua identifiers must not contain non-ASCII characters; doing so is a **syntax error**, and the symptom is that the whole plugin
+-- fails to load, with the panel and menu disappearing together.
 --
--- ⚠️ 译文那一侧晚一步（`nota` 要到 `on_load` 才到手），所以 `T` 是先给一个"原样
--- 返回"的桩、由 `bind_text` 换掉（同 `ticks.lua` / `long.lua`）。
+-- ⚠️ The translation side arrives one step later (`nota` is not available until `on_load`), so `T` is first given a stub that "returns
+-- as-is", later replaced by `bind_text` (same as `ticks.lua` / `long.lua`).
 --
--- ⚠️ **它靠 `ctx`（一张"这一拍怎么样"的表）读状态，而不是 `require("main")`**：
--- Lua 的 `require` 是单向的，反过来引就是一个环。表由 `main.lua` 每画一次面板现搭
--- 一张（`card_ctx`）——每秒一张表的开销可以忽略，换来的是"这几个函数到底认识哪几样
--- 东西"写在调用处那几行字上，而不是散在几十个上值里。
--- ⚠️ `ctx` 里**只有读**：这几个函数一个字段都不往回写（写了就成了藏在参数里的状态）。
+-- ⚠️ **It reads state via `ctx` (a table describing "how this beat is doing"), not `require("main")`**:
+-- Lua's `require` is one-way; referencing back would create a cycle. The table is built fresh by `main.lua` each time the panel is drawn
+-- (`card_ctx`) — the cost of one table per second is negligible, and in exchange "which things these functions actually know about"
+-- is written on the lines at the call site, rather than scattered across dozens of upvalues.
+-- ⚠️ `ctx` is **read-only**: these functions do not write back a single field (writing back would make it state hidden in parameters).
 
 local M = {}
 
---- 文案取用器。默认原样返回——模块级的字符串本来就不该等 `nota`。
+--- Text getter. Returns input as-is by default — module-level strings should not wait for `nota` anyway.
 local T = function(s) return s end
 
---- 把真取用器接进来。`main.lua` 在 `on_load` 里调（那时 `nota` 才到手）。
+--- Wire in the real getter. `main.lua` is called in `on_load` (that is when `nota` becomes available).
 function M.bind_text(f)
   T = f
 end
 
---- ② 那几行小字：本轮的细账 ＋ 那个大字是**怎么算出来的**。
+--- ② Those few small lines: this round's breakdown + **how** the big number is **computed**.
 --
--- `ctx` 要的四样：`round_words`（本轮写了多少字）、`elapsed_ms`（记了多久）、
--- `peak_rate`（峰值字/分钟）、`window_s`（大数字回看多少秒，2026-10-04 加）；
--- 另外借 `ctx.span_text`（时长说成人话）。
--- ⚠️ 只放**记录卡上已经有的数之外的**：卡上那个大字是速度，这几行是它的旁注。
--- ⚠️ 「整篇文档」**不在**这儿——它在记录卡底下那行汇总里。"同一个数写在两个地方"
--- 迟早会有一处忘了改（这一条以前在这块和分享图上各写过一遍）。
+-- `ctx` needs four things: `round_words` (how many characters written this round), `elapsed_ms` (how long recorded),
+-- `peak_rate` (peak chars/min), `window_s` (how many seconds the big number looks back over, added 2026-10-04);
+-- also borrows `ctx.span_text` (to phrase duration in plain words).
+-- ⚠️ Only include **numbers beyond those already on the record card**: the big number on the card is speed; these lines are its annotations.
+-- ⚠️ "Whole document" is **not** here — it is in the summary line below the record cards. "The same number written in two places"
+-- will sooner or later have one place forgotten (this used to be written once here and once on the share image).
 --
--- ⚠️ **窗口那一行是 2026-10-04 加的**（用户那天要求大数字按"最近 Δt 秒"算，
--- Δt 做成设置页上的一根滑杆）：拖完滑杆得当场看得见生效了没有。
--- ⚠️ 标签与滑杆用的是**同一个键**（`"Speed window"`）：一处译了，两处都对。
+-- ⚠️ **The window line was added on 2026-10-04** (the user asked that day for the big number to be computed over "the last Δt seconds",
+-- with Δt as a slider on the settings page): after dragging the slider, you must immediately see whether it took effect.
+-- ⚠️ The label and the slider use the **same key** (`"Speed window"`): translate once, both are correct.
 function M.overview(ctx)
   return {
     { label = T("Written this round"), value = string.format(T("%d words"), ctx.round_words) },
@@ -53,15 +53,15 @@ function M.overview(ctx)
   }
 end
 
---- 本轮那条曲线上的点。
+--- The points on this round's curve.
 --
--- `ctx` 要的几样：`phase`、`round_mins`、`last_minute()`（本轮记到第几分钟）、
--- `spread(mins, from, to)`、`plot()`（最近三分钟的逐秒采样）。
+-- `ctx` needs several things: `phase`, `round_mins`, `last_minute()` (which minute this round has recorded up to),
+-- `spread(mins, from, to)`, `plot()` (per-second samples from the last three minutes).
 --
--- ⚠️ 跑着/暂停时给**逐秒**那条（最近三分钟的采样，就是原来那条"心电图"），结算
--- 之后换成**整轮每分钟**那条：跑着的时候要看"刚才这几分钟怎么起伏"（用户原话
--- 「实时显示…下方 s-t 图」），结算之后要看"整轮一路怎么走"。
--- 两条都不是假的，只是同一个过程的两种粒度。
+-- ⚠️ While running/paused, provide the **per-second** series (samples from the last three minutes, i.e. the original "ECG"), and after
+-- settlement switch to the **whole-round per-minute** series: while running you want to see "how the last few minutes fluctuated" (user's words:
+-- "real-time display… s-t chart below"), and after settlement you want to see "how the whole round went".
+-- Neither is fake; they are just two granularities of the same process.
 function M.round_points(ctx)
   if ctx.phase == "done" then
     return ctx.spread(ctx.round_mins, 0, ctx.last_minute()).pts
@@ -69,28 +69,28 @@ function M.round_points(ctx)
   return ctx.plot()
 end
 
---- ④ 那一串记录卡。
+--- ④ That series of record cards.
 --
--- `ctx` 要的：上面 `round_points` 那几样，外加 `num_text`（数写成字）、`group_text`
--- （数带千位分隔）、`long_stats()`（长期那本账）。
+-- `ctx` needs: the items from `round_points` above, plus `num_text` (numbers written as words), `group_text`
+-- (numbers with thousands separators), `long_stats()` (the long-term ledger).
 --
--- ⚠️ 顺序是**新账在前**（本轮 → 今日 → 长期）。参考图上那三条是倒着排日期的
--- （10/3、9/27、9/13），同一个意思：最近的那条在最上面。
--- ⚠️ **一条都没有也照发**（见下面那段）：汇总那行里的"整篇文档"永远在。
--- ⚠️ **2026-10-07 起 idle 那一屏也有本轮卡**（用户原话：「默认手表界面哦」）——
--- 那一屏从"一句说明 ＋ 一颗按钮"变成"运动手表那块表盘，只是所有数都是 0"。
---- `shown` 是这一拍那个速度读数（`panel_content` 已经按相位算好了，暂停时是
---- 冻结值）——**不能在这儿再算一遍**，理由见 `docs/13` §14.4「冻结」。
+-- ⚠️ Order is **newest first** (this round → today → long-term). The three on the reference image list dates in reverse
+-- (10/3, 9/27, 9/13), same meaning: the most recent is at the top.
+-- ⚠️ **Still emit even when there are none** (see the section below): the "whole document" in the summary line is always present.
+-- ⚠️ **Starting 2026-10-07, the idle screen also has the this-round card** (user's words: "default watch interface") —
+-- that screen goes from "one line of explanation + one button" to "the sports-watch face, just with all numbers at 0".
+--- `shown` is the speed reading for this beat (`panel_content` has already computed it by phase; when paused it is the
+--- frozen value) — **do not compute it again here**; see `docs/13` §14.4 "freeze" for the reason.
 function M.record_cards(ctx, shown, words, day_row)
   local items = {}
 
-  -- 本轮那条：**四个相位都发**。
-  -- ⚠️ 「还没开始」那一屏也发（2026-10-07，用户原话「默认手表界面哦」）：面板一打开
-  -- 就该是运动手表那个样子——一个大数字 ＋ 底下一条线，只是这一刻它老老实实写着 0
-  -- （真手表开机也是 00:00，这一屏不该靠"什么都没有"来表达"还没开始"）。
-  -- ⚠️ **idle 那个大字不能走 `num_text(shown)`**：idle 相位 `shown` 是 `nil`，
-  -- 而 `num_text(nil)` 给的是空串、渲染层会画成一根破折号——"还没开始"该显示 `0`，
-  -- 不是"没有读数"（那是 `running` 刚起步还不够采样时的样子，见 `bignum` 那条用例）。
+  -- This-round series: **emit in all four phases**.
+  -- ⚠️ Also emit on the "not started yet" screen (2026-10-07, user's words "default watch interface"): as soon as the panel opens
+  -- it should look like the sports watch — one big number + a line below, except at this moment it honestly shows 0
+  -- (a real watch also shows 00:00 when powered on; this screen should not express "not started yet" by "showing nothing").
+  -- ⚠️ **The idle big number must not go through `num_text(shown)`**: in the idle phase `shown` is `nil`,
+  -- and `num_text(nil)` returns an empty string, which the render layer draws as a dash — "not started yet" should show `0`,
+  -- not "no reading" (that is what `running` looks like when it has just started and has not sampled enough; see the test case at `bignum`).
   items[#items + 1] = {
     icon = "round",
     value = ctx.phase == "idle" and "0" or ctx.num_text(shown),
@@ -100,8 +100,8 @@ function M.record_cards(ctx, shown, words, day_row)
       ctx.group_text(ctx.round_words),
       ctx.span_text(ctx.elapsed_ms)
     ),
-    -- ⚠️ idle 时 `plot()` 是空的（采样只在跑着的时候累加），所以这条线自然是空的
-    -- ——不必在这儿特判一个 `{}`。
+    -- ⚠️ When idle, `plot()` is empty (samples only accumulate while running), so this line is naturally empty
+    -- — no need to special-case a `{}` here.
     points = M.round_points(ctx),
   }
 
@@ -117,8 +117,8 @@ function M.record_cards(ctx, shown, words, day_row)
     }
   end
 
-  -- 长期那条：⚠️ 门槛与 `can_share("long")` 一致（**两天**起），否则会出现
-  -- "记录卡上有长期、分享按钮里没有"这种两处对不上的样子。
+  -- Long-term series: ⚠️ threshold matches `can_share("long")` (**starts at two days**), otherwise you get
+  -- "long-term on the record card but not in the share button" — two places that disagree.
   local st = ctx.long_stats()
   if st and st.days >= 2 then
     items[#items + 1] = {
@@ -134,16 +134,16 @@ function M.record_cards(ctx, shown, words, day_row)
     }
   end
 
-  -- ⚠️ **一条记录都没有也照发**：底下那行汇总（整篇文档）在任何一屏都在，
-  -- 把它一起省掉的话"还没有任何一条记录"的那一屏就只剩一句说明和一颗按钮了。
-  -- 那种情况下不画那行小标题（没有框给它当标题）。
+  -- ⚠️ **Still emit even when there is not a single record**: the summary line below (whole document) is present on every screen;
+  -- if it were omitted too, the screen for "no records yet" would be left with just one line of explanation and one button.
+  -- In that case, do not draw that small heading line (there is no box for it to head).
   return {
     kind = "cards",
     title = #items > 0 and T("Writing record") or "",
     items = items,
-    -- 汇总那行给的是**整篇文档**，不是上面那几条的和：三条记录的区间是**互相包着**
-    -- 的（长期 ⊇ 今日 ⊇ 本轮），加起来是个没有意义的数。
-    -- ⚠️ 所以标签写「整篇文档」而不写「总计」——"总计"会让人以为那是和。
+    -- The summary line gives the **whole document**, not the sum of the items above: the intervals of the three records **nest inside each other**
+    -- (long-term ⊇ today ⊇ this round), so adding them up gives a meaningless number.
+    -- ⚠️ Therefore the label says "whole document" rather than "total" — "total" would make people think it is a sum.
     total = {
       label = T("Whole document"),
       value = ctx.group_text(words),

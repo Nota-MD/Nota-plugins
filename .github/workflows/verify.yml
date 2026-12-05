@@ -1,4 +1,4 @@
-name: 验证
+name: Verify
 
 on:
   push:
@@ -14,9 +14,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: 装 Lua
+      - name: Install Lua
         run: sudo apt-get update && sudo apt-get install -y lua5.4
-      - name: 兼容契约
+      - name: Compatibility contract
         run: bash tools/check-compatibility.sh
-      - name: 官方插件自检
+      - name: Official plugin checks
         run: bash tools/check.sh

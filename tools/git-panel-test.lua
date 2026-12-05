@@ -1,50 +1,50 @@
--- Git 插件：**面板渲染与选择状态的无头测试**（跑的是 `plugins/git/main.lua` 与
--- `plugins/git/diff.lua` 的真身）。
+-- Git plugin: **headless tests for panel rendering and selection state** (runs the real
+-- `plugins/git/diff.lua`).
 --
--- 跑法（在仓库根目录，**要用容器里的 lua**）：
+-- How to run (from repo root, **must use the container's lua**):
 --
 -- ```sh
 -- podman exec -u 1000 -w "$PWD" tauri-dev lua tools/git-panel-test.lua
 -- ```
 --
--- # 为什么要它
+-- # Why this exists
 --
--- 2026-10-09 用户甩了一张截图：点开提交树，整个 Git 面板变成一屏报错——
+-- 2026-10-09 a user posted a screenshot: opening the commit tree turned the whole Git panel into a screen of errors—
 --
 -- ```text
--- Lua 出错（拓展 nota.git）：面板 `git` 渲染失败：
+-- Lua error (extension nota.git): panel `git` render failed:
 --   ...:484: attempt to get length of a nil value (global 'picked')
 -- ```
 --
--- 根因：2026-09-29 拆 `diff.lua` 时，`show_diff` / `show_graph` / `picked` /
--- `compared` 四个模块级声明写在**同一个块**里被整块删掉了，而该跟着搬走的
--- 只有第一个。剩下三个成了"没声明的全局"——一个插件一个 Lua 状态，
--- 名字撞不到别人，读写全通，于是这个错**撑了十天**。露头的那一下是
--- `picked` 从来没人赋过初值：它是个 `nil`，而 `#nil` 当场抛错。
+-- Root cause: on 2026-09-29 when splitting `diff.lua`, the four module-level declarations `show_diff` / `show_graph` / `picked` /
+-- `compared` were written in **the same block** and deleted wholesale, while only the first
+-- should have been moved. The other three became "undeclared globals"—one Lua state per plugin,
+-- so names never collided with others and reads/writes all worked; the bug **survived ten days**. It surfaced when
+-- `picked` was never assigned an initial value: it was a `nil`, and `#nil` threw immediately.
 --
--- 这一份把那天的现场摆出来：桩掉宿主，`on_load` → 开提交树 → 点树 → 选两个
--- → 清空 → 提交 → 编辑区那一份，全走一遍真代码。
+-- This file recreates that day's scene: stub the host, `on_load` → open commit tree → click tree → select two
+-- → clear → commit → the editor-area copy, all through real code.
 --
--- ⚠️ **它抓的东西别处一条都看不见**：`lua/tests.rs` 那两条只做到"编译一遍 /
--- 把 `require` 链求一遍值"，一行都不真跑；`docs/13` §14.1 那张行号表也只是张表。
+-- ⚠️ **What it catches is invisible everywhere else**: the two `lua/tests.rs` only do "compile once /
+-- evaluate the `require` chain", never actually running a line; the line-number table in `docs/13` §14.1 is just a table.
 --
--- ⚠️ 断言里的中文来自 `plugins/git/lang/zh-CN.toml`（桩真读那张表，见下面
--- `read_lang`），所以**改英语原文或改译文必须同批改这里**——与
--- `tools/stats-state-test.lua` 同一条规矩。
+-- ⚠️ The Chinese in assertions comes from `plugins/git/lang/zh-CN.toml` (the stub really reads that table, see
+-- `read_lang` below), so **changing the English source or the translation must update this in the same batch**—same rule as
+-- `tools/stats-state-test.lua`.
 --
--- ⚠️ 标识符一律 ASCII（中文标识符是 Lua 的语法错误，`main.lua` 头上记着这个坑）。
--- ⚠️ 路径**按脚本自己的位置算**（`arg[0]`），所以**必须从仓库根目录跑**。
+-- ⚠️ Identifiers are always ASCII (Chinese identifiers are a Lua syntax error; this pitfall is noted at `main.lua`).
+-- ⚠️ Paths are **relative to the script's own location** (`arg[0]`), so **must run from repo root**.
 
 local HERE = (arg and arg[0] or ""):match("^(.*)[/\\][^/\\]*$") or "."
 local DIR = HERE .. "/../plugins/git"
 
--- 真 Lua 的 `require`（沙箱里那个由宿主接管、只在插件目录里找；这里是普通的
--- `require`，所以要自己把插件目录塞进 `package.path`）。
+-- Real Lua's `require` (the sandbox one is taken over by the host and only searches the plugin dir; here it's a plain
+-- `require`, so we must add the plugin dir to `package.path` ourselves).
 package.path = DIR .. "/?.lua;" .. package.path
 
--- ── 中文表 ────────────────────────────────────────────────────────────────
+-- ── Chinese table ────────────────────────────────────────────────────────────────
 --
--- ⚠️ 只认 `"原文" = "译文"` 这一种行（那份表就是这个形状）。
+-- ⚠️ Only `"原文" = "译文"` lines are recognized (that table has exactly this shape).
 local function read_lang()
   local fh = io.open(DIR .. "/lang/zh-CN.toml", "r")
   if not fh then
@@ -63,8 +63,8 @@ end
 
 local LANG = read_lang()
 
---- 取一句译文；表里没有就**当场报错**（别静默退回原文——那会让"表里缺一条"
---- 变成"断言在测英语"，而那份表正是这里要一起钉住的东西）。
+--- Fetch a translation; if missing from the table, **error immediately** (don't silently fall back to the source—that would turn "table missing an entry"
+--- into "assertion testing English", and that table is exactly what we're pinning down here).
 local function zh(key)
   local s = LANG[key]
   if not s then
@@ -84,11 +84,11 @@ local function eq(actual, want, what)
   end
 end
 
--- ── 桩宿主 ────────────────────────────────────────────────────────────────
+-- ── Stub host ────────────────────────────────────────────────────────────────
 --
--- 形状**照 `src-tauri/src/lua/api/git.rs` 抄**：`status` 给 `{code, raw, stderr}`、
--- `run` 给 `{code, stdout, stderr, ok}`、`log_graph` 给 `{ok, rows, stderr}`、
--- `parse_status` 给 `{branch, entries}`、`diff` 给 `{code, text, stderr}`。
+-- Shape **copied from `src-tauri/src/lua/api/git.rs`**: `status` gives `{code, raw, stderr}`,
+-- `run` gives `{code, stdout, stderr, ok}`, `log_graph` gives `{ok, rows, stderr}`,
+-- `parse_status` gives `{branch, entries}`, `diff` gives `{code, text, stderr}`.
 
 local RUNS = {}      -- 跑过的每条 argv（拼成一行），断言"点这一下真去问 git 了吗"
 local COMMANDS = {}  -- 注册过的命令
@@ -101,7 +101,7 @@ local EMITS = {}     -- 广播过的事件通道
 local LOGS = {}      -- `nota.log.warn` 的字
 local STATUSES = 0   -- `nota.git.status` 问了几次
 
--- 假仓库：三个提交，`c1` 最早。`--is-ancestor` 的判据就是这张表里的次序。
+-- Fake repo: three commits, `c1` earliest. `--is-ancestor`'s criterion is the order in this table.
 local HISTORY = { "c1", "c2", "c3" }
 local function index_of(h)
   for i, x in ipairs(HISTORY) do
@@ -150,7 +150,7 @@ local nota = {
       RUNS[#RUNS + 1] = table.concat(argv, " ")
       local c = argv[1]
       if c == "merge-base" then
-        -- `merge-base --is-ancestor <前者> <后者>`：退出码 0 = 前者是后者的祖先。
+        -- `merge-base --is-ancestor <前者> <后者>`: exit code 0 = former is ancestor of latter.
         local a, b = index_of(argv[3]), index_of(argv[4])
         return res((a and b and a <= b) and 0 or 1)
       end
@@ -162,7 +162,7 @@ local nota = {
       end
       if c == "rev-parse" then
         if argv[2] == "--verify" then
-          -- "还没提交过" —— 这份桩按"有提交"答（另一支在 (7) 里摆）。
+          -- "never committed yet"—this stub answers "has commits" (the other branch is in (7)).
           return res(SC.repo and 0 or 128, "c3\n")
         end
         return res(0, "/tmp/nota-stub\n")
@@ -198,9 +198,9 @@ local nota = {
       return "/tmp/nota-stub"
     end,
   },
-  -- 差异那一半是**宿主**解的（`nota.diff.parse_unified`，`src-tauri/src/lua/
-  -- api/unified_diff.rs`），这里给一份固定的解：一份文件两行。⚠️ 给空表的话
-  -- "差异块画出来了没有"这条就永远为假，那一族断言全成了同义反复。
+  -- The diff half is resolved by the **host** (`nota.diff.parse_unified`, `src-tauri/src/lua/
+  -- api/unified_diff.rs`); here we give a fixed resolution: one file, two lines. ⚠️ If given an empty table,
+  -- "was the diff block drawn" would always be false, making that whole family of assertions tautological.
   diff = {
     parse_unified = function()
       return {
@@ -216,7 +216,7 @@ local nota = {
   },
 }
 
--- ── 拉面板 / 拉编辑区那一份 ────────────────────────────────────────────────
+-- ── Pull panel / pull editor-area copy ────────────────────────────────────────────────
 
 local function render(id)
   local spec = PANELS[id]
@@ -245,9 +245,9 @@ end
 
 local function has_text(blocks, want)
   for _, b in ipairs(blocks) do
-    -- ⚠️ 看的是**所有**带 `text` 的块，不是只有 `kind = "text"` 那一种：
-    -- 标题（`heading`）也带 `text`，而这里争辩的好几句正是标题
-    --（「差异」「%s → %s 之间」「这里不是 git 仓库」）。
+    -- ⚠️ Looks at **all** blocks with `text`, not just `kind = "text"`:
+    -- titles (`heading`) also carry `text`, and several strings argued here are titles
+    -- ("Diff", "%s → %s between", "not a git repository here").
     if b.text == want then
       return true
     end
@@ -255,7 +255,7 @@ local function has_text(blocks, want)
   return false
 end
 
---- 按钮 / 图线上那颗东西的**标字**（`label`）。面板上那几颗按钮的文案在这儿。
+--- **Label** of buttons / the thing on the graph line (`label`). The button texts on the panel are here.
 local function has_label(blocks, want)
   for _, b in ipairs(blocks) do
     if b.items then
@@ -269,7 +269,7 @@ local function has_label(blocks, want)
   return false
 end
 
---- 面板里那块图的每一行字（提交那一栏）。
+--- Every line of text in the panel's graph (the commit column).
 local function graph_texts(blocks)
   for _, b in ipairs(blocks) do
     if b.kind == "graph" then
@@ -285,7 +285,7 @@ end
 
 local M = dofile(DIR .. "/main.lua")
 
--- ── (1) 加载：on_load 那一次刷新是**静默**的 ───────────────────────────────
+-- ── (1) Load: the on_load refresh is **silent** ───────────────────────────────
 print("(1) 加载：还没开文件夹时不许弹警告")
 SC.repo = false
 M.on_load(nota)
@@ -293,7 +293,7 @@ eq(#NOTIFY, 0, "on_load 时不是仓库 ⇒ 一声不响（silent）")
 eq(#LOGS, 0, "on_load 也没报错")
 eq(STATUSES, 1, "on_load 真问过 git 一次")
 
--- ── (2) ★ 用户 2026-10-09 那张截图：开提交树之后面板照样渲染 ────────────────
+-- ── (2) ★ User's 2026-10-09 screenshot: panel still renders after opening commit tree ────────────────
 print("(2) ★ 开提交树（那张截图的回归测试）")
 SC.repo = true
 COMMANDS.toggle_graph({})
@@ -307,7 +307,7 @@ do
   eq(has_text(blocks, zh("Selected: %s"):format("c3")), false, "一个都没选 ⇒ 不画「已选」那一行")
 end
 
--- ── (3) 选两个：写出来、方向理正、底下摊开那一对 ───────────────────────────
+-- ── (3) Select two: written out, direction normalized, the pair laid out below ───────────────────────────
 print("(3) 选两个提交：方向理正（早的在前）")
 COMMANDS.pick_commit({ hash = "c3" })
 do
@@ -326,7 +326,7 @@ do
   eq(has_kind(blocks, "diff"), true, "选了两个 ⇒ 底下摊开那一对")
 end
 
--- ── (4) 取消 / 满了挤掉最早的 ──────────────────────────────────────────────
+-- ── (4) Cancel / full evicts earliest ──────────────────────────────────────────────
 print("(4) 取消一个 ⇒ 那一对也收掉；满了再点 ⇒ 挤掉最早的")
 COMMANDS.pick_commit({ hash = "c3" })
 do
@@ -346,7 +346,7 @@ do
   eq(has_text(blocks, zh("Between %s → %s"):format("c1", "c3")), true, "留下的两个照样理正方向")
 end
 
--- ── (5) 点树上的键：看这一次提交与它父提交的差异 ───────────────────────────
+-- ── (5) Click a key on the tree: view diff of this commit vs its parent ───────────────────────────
 print("(5) 点左边的键 ⇒ 看「父 → 它」；编辑区那一份摊的是同一对")
 COMMANDS.clear_pick({})
 COMMANDS.bond_diff({ hash = "c2", parent = "c1" })
@@ -359,7 +359,7 @@ do
   eq(has_text(review, zh("Between %s → %s"):format("c1", "c2")), true, "编辑区摊的**就是**同一对")
 end
 
--- ── (6) 清空选择 ⇒ 编辑区回到工作区那份 ────────────────────────────────────
+-- ── (6) Clear selection ⇒ editor area returns to working-tree copy ────────────────────────────────────
 print("(6) 清空选择 ⇒ 编辑区回到「工作区 vs 最后一次提交」")
 COMMANDS.clear_pick({})
 do
@@ -369,7 +369,7 @@ do
      "颜色说明那句也画着")
 end
 
--- ── (7) 根提交的键 ⇒ `git show`（跟空树比） ────────────────────────────────
+-- ── (7) Root commit key ⇒ `git show` (compare with empty tree) ────────────────────────────────
 print("(7) 根提交没有父 ⇒ 走 git show")
 RUNS = {}
 COMMANDS.bond_diff({ hash = "c1", parent = "" })
@@ -380,7 +380,7 @@ do
   eq(ran("show --no-color -U3 --format= c1"), true, "真跑了 git show（`--format=` 是空格式）")
 end
 
--- ── (8) 提交：身份那道闸在 add 之后 ────────────────────────────────────────
+-- ── (8) Commit: identity gate comes after add ────────────────────────────────────────
 print("(8) 提交两半：正常提交 / 身份没配就不跑那条注定失败的 commit")
 COMMANDS.clear_pick({})
 RUNS, REVIEWS = {}, {}
@@ -399,8 +399,8 @@ do
   eq(r.ok, false, "身份没配 ⇒ 不提交")
   eq(ran("commit -m"), false, "★ 那条注定失败的 commit 一次都不跑")
   eq(ran("add -A"), true, "但 add 已经跑过了（判据：身份那道闸在 add 之后）")
-  -- ⚠️ `M.commit` 只**返回** `{ok = false, error = …}`；弹提示是命令那一层
-  -- （`nota.command.register("commit", …)`）干的——两件事别混。
+  -- ⚠️ `M.commit` only **returns** `{ok = false, error = …}`; showing the prompt is done by the command layer
+  -- (`nota.command.register("commit", …)`)—don't conflate the two.
   eq(#NOTIFY, 1, "命令那一层说了一句")
   eq(NOTIFY[1].tone, "error", "语气是错误")
   eq(NOTIFY[1].msg, zh("Set the Git identity (name and email) first — git will not commit without it."),
@@ -414,7 +414,7 @@ do
   eq(r.error, zh("The commit message cannot be empty"), "那句拒绝是译文")
 end
 
--- ── (9) 不是仓库：面板给一条出路，主动刷新时才说一声 ───────────────────────
+-- ── (9) Not a repo: panel offers a way out, only speaks up on explicit refresh ───────────────────────
 print("(9) 不是仓库那一屏")
 SC.repo = false
 NOTIFY = {}
@@ -434,7 +434,7 @@ do
 end
 SC.repo = true
 
--- ── (10) 差异那个开关：只改显示，两处一起变 ────────────────────────────────
+-- ── (10) The diff toggle: display only, both places change together ────────────────────────────────
 print("(10) 收起 / 展开差异：只改显示，不碰 git")
 COMMANDS.clear_pick({})
 do
@@ -443,14 +443,14 @@ do
   COMMANDS.toggle_diff({})
   eq(has_kind(render("git"), "diff"), false, "收起之后面板里不画了")
   eq(has_label(render("git"), zh("Show diff")), true, "那颗按钮改成「看差异」")
-  -- ⚠️ **编辑区那一份不受这个开关管**：它是用户按「在编辑区看」摊开的，
-  -- 摊着就该一直摊着（`review_blocks` 里没有 `diff.show()` 那一条，这是有意的）。
+  -- ⚠️ **The editor-area copy is not governed by this toggle**: it's expanded by the user pressing "view in editor",
+  -- and once expanded it should stay expanded (`review_blocks` has no `diff.show()` entry; this is intentional).
   eq(has_kind(render("review"), "diff"), true, "编辑区那一份照旧画着")
   COMMANDS.toggle_diff({})
   eq(has_kind(render("git"), "diff"), true, "再点一次又画回来")
 end
 
--- ── (11) 广播：改动清单发给别的插件，界面那一句是另一条 ────────────────────
+-- ── (11) Broadcast: change list sent to other plugins, the UI sentence is a separate one ────────────────────
 print("(11) 刷新会广播 `git:status`，并让界面重拉")
 EMITS, REFRESHES = {}, 0
 SC.entries = { { state = "modified", path = "a.md" } }
@@ -468,7 +468,7 @@ do
   eq(blocks[2].items[1].subtitle, "", "不是重命名 ⇒ 副标题是空串（不是 nil）")
 end
 
--- ── 汇总 ──────────────────────────────────────────────────────────────────
+-- ── Summary ──────────────────────────────────────────────────────────────────
 print("")
 if fails == 0 then
   print(("ALL PASS（%d 条断言）"):format(checks))

@@ -1,92 +1,92 @@
--- AI 助手插件的**发请求那一半**：整段收、流式收、以及"这一轮走哪条路"。
+-- The request-sending half of the AI assistant plugin: full-response, streaming, and deciding which path this turn takes.
 --
--- 2026-10-04 从 `chat.lua` 按功能拆出来（那一份当时 977 行，离 1000 那条硬线
--- 只剩 23 行——`docs/07` 第 58 项那批代码就是压上去的）。
+-- 2026-10-04: split out of `chat.lua` by function (that file was 977 lines at the time, only 23 lines
+-- short of the hard 1000-line limit — the batch of code from item 58 of `docs/07` pushed it over).
 --
--- 拆的线是「**会不会发 HTTP**」：
+-- The split criterion is "does it send HTTP":
 --
--- | 文件 | 管什么 |
+-- | File | Responsibility |
 -- |---|---|
--- | `util.lua` | 公共词汇：设置项的键、`read_setting` / `clean_error` / `now_ms` |
--- | **本文件** `request.lua` | 发一次请求：组规格、两道围栏、整段/流式两条路、解回包 |
--- | `chat.lua` | 对话状态（`chats` / `cur` / `next_id`）、`M.send`、改动块的解析与应用、几条改状态的命令 |
--- | `store.lua` | 对话落盘（`nota.data`） |
--- | `scope.lua` | 「AI 可读的文件」 |
--- | `panel.lua` | 把对话画成右侧栏那一列内容块（**只读**） |
--- | `main.lua` | 插件外壳：`on_load` / 命令注册 / 菜单与面板声明 |
+-- | `util.lua` | Shared vocabulary: setting keys, `read_setting` / `clean_error` / `now_ms` |
+-- | **This file** `request.lua` | Send one request: build spec, two guards, full/streaming paths, parse response |
+-- | `chat.lua` | Conversation state (`chats` / `cur` / `next_id`), `M.send`, edit-block parsing and application, state-changing commands |
+-- | `store.lua` | Conversation persistence (`nota.data`) |
+-- | `scope.lua` | "Files the AI can read" |
+-- | `panel.lua` | Render the conversation as content blocks in the right sidebar (**read-only**) |
+-- | `main.lua` | Plugin shell: `on_load` / command registration / menu and panel declarations |
 --
--- ⚠️ **依赖方向还是单向的**：`chat` → `request` → `util`。`request` **不认识对话**
--- ——它收下的是一张"发给模型的消息表"和一串要拼进去的 `messages`，回来的是一段
--- 回答。谁在跟谁说话、说完了落哪儿，都是 `chat.lua` 的事。
+-- ⚠️ **Dependencies remain one-way**: `chat` → `request` → `util`. `request` **knows nothing about conversations**
+-- — it takes a "message table to send to the model" and a list of `messages` to splice in, and returns a
+-- reply. Who is talking to whom and where the result is stored is `chat.lua`'s concern.
 --
--- ⚠️ 为什么要拆：`docs/09` §4 那条 300–800 行。拆的位置不是"随便对半切"，
--- 是**这一份单独拿出去也能讲通**（"怎么跟一个 OpenAI 兼容接口说话"），
--- 而 `chat.lua` 剩下的那一半也讲得通（"一个对话里有什么、怎么存"）。
+-- ⚠️ Why split: the 300–800 line rule in `docs/09` §4. The split point is not an arbitrary halving;
+-- **this file stands on its own** ("how to talk to an OpenAI-compatible endpoint"),
+-- and the remaining half of `chat.lua` also stands on its own ("what a conversation contains and how it is stored").
 --
--- ⚠️ `T` 也要 `bind_text`（`main.lua` 的 `on_load` 里那一句），理由见 `util.lua` 文件头。
--- ⚠️ 变量名一律 ASCII（理由写在 `main.lua` 文件头）：中文标识符是 Lua 的语法错误。
+-- ⚠️ `T` also needs `bind_text` (the line in `on_load` of `main.lua`); rationale in the `util.lua` file header.
+-- ⚠️ Variable names are always ASCII (rationale in the `main.lua` file header): Chinese identifiers are a Lua syntax error.
 
 local util = require("util")
 
 local M = {}
 
--- ── 文案 ──────────────────────────────────────────────────────────────────
--- 每个模块各有一份 `T`，都由 `main.lua` 的 `on_load` 接上（见 `util.lua` 文件头）。
+-- ── Strings ──────────────────────────────────────────────────────────────────
+-- Each module has its own `T`, all wired up by `on_load` in `main.lua` (see the `util.lua` file header).
 local T = function(s) return s end
 
---- 把文案取词器接上宿主（由 `main.lua` 的 `on_load` 调）。
+--- Wire the string lookup into the host (called by `on_load` in `main.lua`).
 function M.bind_text(f)
   T = f
 end
 
--- ── 上限 ──────────────────────────────────────────────────────────────────
+-- ── Limits ──────────────────────────────────────────────────────────────────
 
---- 流式那条路上，两次往面板推字之间**至少**隔多少毫秒（`docs/07` 第 58 项）。
+--- On the streaming path, the **minimum** interval in milliseconds between pushes to the panel (item 58 of `docs/07`).
 ---
---- ⚠️ 为什么**必须**有这个：模型是一个字一个字吐的，一个 2000 字的回答会有
---- 上千个 `delta`。一个 `delta` 推一次，就是上千次跨进程事件——面板会卡，
---- 而且卡得莫名其妙（用户看到的是"Nota 变慢了"，不是" AI 插件在刷屏"）。
---- 80 毫秒大约一秒 12 次，肉眼就是"一行一行往外冒"。
+--- ⚠️ Why this is **required**: the model emits one character at a time; a 2000-character answer produces
+--- thousands of `delta`. Pushing once per `delta` means thousands of cross-process events — the panel stalls,
+--- and stalls inexplicably (the user sees "Nota got slow", not "the AI plugin is flooding events").
+--- 80 ms is about 12 times per second, which looks like "text appearing line by line".
 ---
 --- Keep the preview close to the display refresh rate. Reasoning-only
 --- providers often finish their final answer in a short burst; a larger
 --- interval makes that burst look like one final replace.
 local STREAM_PUSH_MS = 32
 
--- ── 请求 ──────────────────────────────────────────────────────────────────
+-- ── Requests ──────────────────────────────────────────────────────────────────
 --
--- # ⚠️ 两条路，一条整段、一条流式（2026-10-04 加，`docs/07` 第 58 项）
+-- # ⚠️ Two paths: one full-response, one streaming (added 2026-10-04, item 58 of `docs/07`)
 --
--- | 路 | 怎么走 | 什么时候走 |
+-- | Path | How | When |
 -- |---|---|---|
--- | **整段**（`request`） | 一次 POST，等整份回应到齐 | 流式关着，或者流式那条**根本没通** |
--- | **流式**（`stream_request`） | `nota.http.stream`，边收边把字推给面板 | 用户在设置里开着（默认开） |
+-- | **Full** (`request`) | One POST, wait for the entire response | Streaming is off, or the streaming path **failed outright** |
+-- | **Streaming** (`stream_request`) | `nota.http.stream`, push text to the panel as it arrives | Enabled by the user in settings (on by default) |
 --
--- ⚠️ **两条路的输出形状完全一样**（`{ok, text}` / `{ok=false, error}`），
--- 所以 `chat.lua::M.send` 那边不需要知道走的是哪条——判断只在 `M.ask` 里做一次。
+-- ⚠️ **Both paths produce identical output shapes** (`{ok, text}` / `{ok=false, error}`),
+-- so `chat.lua::M.send` does not need to know which path was taken — the decision is made once, in `M.ask`.
 --
--- ⚠️ 为什么要**自动退回**整段（`M.ask` 里那三行）：`stream = true` 是写在请求体
--- 里的一个**请求**，不是一条保证。自建服务、网关、老接口都可能直接忽略它、
--- 回一份普通的整段 JSON。那种情况下用户该看到的是"没有边打边出"，**不是**
--- 一条他没法处理的报错——所以一个字都没收到时照旧整段要一次。
--- 反过来，**收到过字就不退回**：那是"答到一半断了"，再发一次会把同一段话
--- 要两遍（按量计费的服务上这是真花钱），而半截内容更接近事实。
+-- ⚠️ Why **fall back** to full-response automatically (the three lines in `M.ask`): `stream = true` is a **request**
+-- written into the request body, not a guarantee. Self-hosted services, gateways, and older APIs may ignore it
+-- and return a plain full-response JSON. In that case the user should see "no live typing", **not**
+-- an error they cannot act on — so if not a single character was received, request the full response once.
+-- Conversely, **do not fall back once characters have been received**: that means "the answer was cut off midway", and re-sending would request
+-- the same text twice (real money on metered services), while the partial content is closer to the truth.
 
---- 这一轮要 POST 的那个请求体（两条路共用）。
+--- The request body to POST this turn (shared by both paths).
 ---
---- ⚠️ 表体**当 JSON 发**，`content-type: application/json` 由宿主补上
----（自己再写一遍反而会被当成"我写过了"，见 http.rs 里 `写了_content_type`）。
---- ⚠️ `messages` 是**数组**：Lua 里就是"1..n 连续整数键"的表，宿主按这个判。
+--- ⚠️ The table body is **sent as JSON**; `content-type: application/json` is added by the host
+--- (writing it again would be treated as "already set"; see `写了_content_type` in http.rs).
+--- ⚠️ `messages` is an **array**: in Lua, a table with consecutive integer keys 1..n; the host checks for this.
 local function build_spec(url, key, model, messages, stream)
   return {
     url = url,
     method = "POST",
-    -- ⚠️ 模型慢。默认的 30 秒对长文生成不够，这里要的是宿主那个上限（180 秒）。
+    -- ⚠️ Models are slow. The default 30 seconds is not enough for long generations; use the host's limit (180 seconds).
     --
-    -- ⚠️ **它量的是"每一步"，不是"整件事"**（宿主 2026-10-10 改的口径）：DNS 解析、
-    -- 建连接、等响应头、以及**读响应体时两次数据之间**——每一步最多安静这么久。
-    -- 所以一个边写边吐五分钟的长回答**不会被它掐掉**（只要一直在吐）。
-    -- 反面：**对面彻底不吭声**的时候，180 秒之后这一轮失败、并说清是"多久没新数据"。
+    -- ⚠️ **It measures "each step", not "the whole operation"** (host semantics changed 2026-10-10): DNS resolution,
+    -- connection setup, waiting for response headers, and **between two data chunks while reading the body** — each step may be silent for at most this long.
+    -- So a long answer that streams for five minutes **will not be cut off** (as long as data keeps flowing).
+    -- The flip side: if **the other side goes completely silent**, this turn fails after 180 seconds with a clear "no new data for X" message.
     timeout_ms = 180000,
     headers = {
       authorization = "Bearer " .. key,
@@ -94,32 +94,32 @@ local function build_spec(url, key, model, messages, stream)
     body = {
       model = model,
       messages = messages,
-      -- ⚠️ 只有流式那条路才写这个键：整段那条路写上它，某些服务会改回
-      -- 一份 SSE 正文，而那条路那边**没有一行行拆的代码**，整份当 JSON 解
-      -- 只会得到"不是 JSON"。少写一个键，两边都少一处能错的地方。
+      -- ⚠️ Only the streaming path sets this key: on the full-response path, some services switch to
+      -- returning an SSE body, and that path **has no line-by-line parser**; parsing the whole thing as JSON
+      -- only yields "not JSON". One fewer key means one fewer place for either side to go wrong.
       stream = stream or nil,
     },
   }
 end
 
---- 开一次请求前那两项检查：密钥有没有、地址像不像样。
+--- The two checks before starting a request: is the key present, does the URL look valid.
 ---
---- ⚠️ 返回 `nil` 表示"可以发"，返回一张表表示"这一轮不用发了"——两条路都要
---- 走这一遭，抽出来是为了别把这两句话抄两遍（抄漏一处的表现是"流式那条路上
---- 地址少了 https 直接崩一个栈给用户看"）。
+--- ⚠️ Returning `nil` means "OK to send"; returning a table means "skip this turn" — both paths
+--- must go through this, extracted so the two messages are not duplicated (missing one copy shows up as
+--- "on the streaming path, a URL missing https crashes with a stack trace shown to the user").
 local function preflight(nota)
   local key = util.read_setting(nota, util.KEY_API, "")
   if key == "" then
-    -- ⚠️ 这一句 2026-10-10 改过：密钥那一格**搬去了「设置 → 拓展」**，
-    -- 面板上再也没有「设置密钥…」那颗按钮了。指错地方的症状是用户翻遍面板
-    -- 找不到我们说的那颗按钮，然后以为插件坏了。
+    -- ⚠️ This message changed 2026-10-10: the key field **moved to "Settings → Extensions"**;
+    -- the panel no longer has a "Set key…" button. Pointing users to the wrong place means they search the whole panel
+    -- and cannot find the button we mentioned, then assume the plugin is broken.
     return { ok = false, error = T("No API key yet: fill it in under Settings → Extensions.") }
   end
 
   local base = util.read_setting(nota, util.KEY_BASE, util.DEFAULT_BASE)
-  -- ⚠️ 先自己看一眼协议头：地址是用户在设置里手填的，少了 `https://` 的话
-  -- 宿主会**抛**一句给作者看的错（"地址少了协议头"）。那句话本身挺准，
-  -- 但用户看到的是"插件出错了"而不是"我少打了一段"。这里拦下来，说人话。
+  -- ⚠️ Check the scheme first: the URL is typed by the user in settings; without `https://`
+  -- the host **throws** an error meant for the author ("URL missing scheme"). That message is accurate,
+  -- but the user sees "the plugin errored" instead of "I left out a part". Catch it here and say it plainly.
   if not string.match(base, "^https?://") then
     return {
       ok = false,
@@ -134,10 +134,10 @@ local function preflight(nota)
   }
 end
 
---- 从**一份已经到齐的回包**里取出那句话。两条路都用它（流式退回整段时也走这儿）。
+--- Extract the reply text from **a complete response**. Both paths use it (the streaming fallback goes through here too).
 ---
---- ⚠️ 4xx/5xx **不是**宿主层面的错误（宿主故意关掉了 `http_status_as_error`）：
---- 配额用完、密钥不对这类话就写在响应体里，得读出来给用户看。
+--- ⚠️ 4xx/5xx are **not** host-level errors (the host deliberately disables `http_status_as_error`):
+--- messages like quota exhausted or invalid key are in the response body and must be read out for the user.
 local function text_part(value)
   if type(value) == "string" then
     return value
@@ -219,8 +219,8 @@ local function read_reply(r)
   if r.code ~= 200 then
     local detail = reply_error(r.json) or ""
     if detail == "" then
-      -- 不是 JSON（网关的 HTML 错误页）就原样端前 300 字：真正的病因写在里面，
-      -- Nota 编不出比它更准的话。
+      -- If not JSON (a gateway's HTML error page), show the first 300 characters verbatim: the real cause is in there,
+      -- and Nota cannot phrase it more accurately.
       detail = string.sub(r.text or "", 1, 300)
     end
     return { ok = false, error = T("The endpoint returned %d: %s", r.code, detail) }
@@ -235,23 +235,23 @@ local function read_reply(r)
 
   local content = reply_content(r.json)
   if type(content) ~= "string" or content == "" then
-    -- 形状对不上时**说清楚是哪儿对不上**：只报"生成失败"的话，用户和
-    -- 插件作者都只能猜是网络问题还是接口换了。
+    -- When the shape does not match, **say exactly what does not match**: reporting only "generation failed" leaves the user and
+    -- the plugin author guessing whether it is a network problem or a changed API.
     return { ok = false, error = T("The endpoint returned 200 but there is no choices[1].message.content in it.") }
   end
 
   return { ok = true, text = content }
 end
 
---- 发一次对话请求（**整段**那条路），返回 `{ ok, text }` 或 `{ ok = false, error }`。
+--- Send one conversation request (**full-response** path); returns `{ ok, text }` or `{ ok = false, error }`.
 ---
---- ⚠️ **两条失败通道**，2026-10-04（第 60 项）之后分的：
+--- ⚠️ **Two failure channels**, separated after 2026-10-04 (item 60):
 ---
---- 1. **环境类**（连不上 / 超时 / 读断了）——宿主把它折成
----    `{ ok = false, error = "…" }` **返回**，不抛。这里直接拿 `r.error` 用。
---- 2. **参数写错**（地址少了协议头、方法不认识）——宿主**照旧抛**，因为那是
----    给插件作者看的。用户手上也可能撞到第 2 类（接口地址是他填的），
----    所以外面那层 `pcall` 留着当**兜底网**，用 `clean_error` 掐掉栈。
+--- 1. **Environment** (cannot connect / timeout / read interrupted) — the host folds it into
+--- `{ ok = false, error = "…" }` and **returns** it, no throw. Use `r.error` directly here.
+--- 2. **Bad parameters** (URL missing scheme, unknown method) — the host **still throws**, because that is
+--- meant for the plugin author. Users can also hit category 2 (they typed the API URL),
+--- so the outer `pcall` stays as a **safety net**, trimming the stack with `clean_error`.
 local function request(nota, messages)
   local bail, env = preflight(nota)
   if bail then
@@ -264,11 +264,11 @@ local function request(nota, messages)
   end)
 
   if not ok then
-    -- 兜底网（见上面那段）。走到这儿说明是**参数写错**那一类。
+    -- Safety net (see above). Reaching here means **bad parameters**.
     return { ok = false, error = T("The request was not sent: %s", util.clean_error(err)) }
   end
 
-  -- 第 1 类：环境不给力。宿主给的就是一句能直接显示的话。
+  -- Category 1: environment failure. The host provides a message that can be displayed directly.
   if r.ok ~= true then
     return { ok = false, error = r.error or T("The request failed for an unknown reason.") }
   end
@@ -276,10 +276,10 @@ local function request(nota, messages)
   return read_reply(r)
 end
 
---- 一行 SSE 里的**正文**（`data: {…}` 里那个 `{…}`）；不是数据行就给 `nil`。
+--- The **payload** of one SSE line (the `{…}` in `data: {…}`); returns `nil` if not a data line.
 ---
---- ⚠️ 只认 `data:`，`event:` / `id:` / 注释行（`:` 打头）一概不认：OpenAI 那套
---- 协议里我们一个都用不上，认了反而要多写三行不会被执行到的代码。
+--- ⚠️ Only `data:` is recognized; `event:` / `id:` / comment lines (starting with `:`) are all ignored: in the OpenAI
+--- protocol we use none of them, and handling them would add three lines of dead code.
 local function sse_body(line)
   return string.match(line, "^data:%s*(.*)$")
 end
@@ -354,26 +354,26 @@ local function reasoning_of(nota, payload)
   return nil
 end
 
---- 发一次对话请求（**流式**那条路），边收边把"正在写的字"推给面板。
+--- Send one conversation request (**streaming** path), pushing "text being written" to the panel as it arrives.
 ---
---- 返回形状与 `request` 完全一样，另外多一个 `partial`（已经收到的那些字，
---- 一个字都没收到时是 `""`）——`M.ask` 靠它决定要不要退回整段那条路。
+--- Return shape is identical to `request`, plus a `partial` (the characters received so far,
+--- `""` if none) — `M.ask` uses it to decide whether to fall back to the full-response path.
 ---
---- ⚠️ 推给面板走的是 `nota.ui.stream`（**推**），不是 `nota.ui.refresh`（拉）：
---- 这条命令跑着的时候宿主一直握着锁，拉那条路在这中间**回不来**。
---- 来龙去脉在 `src-tauri/src/lua/api/ui.rs::实时表` 顶上。
+--- ⚠️ Pushing to the panel uses `nota.ui.stream` (**push**), not `nota.ui.refresh` (pull):
+--- while this command runs, the host holds the lock, so the pull path **cannot return** in between.
+--- Background is at the top of `src-tauri/src/lua/api/ui.rs::实时表`.
 ---
---- ⚠️ **推的是"到此刻为止的全文"**，不是这一段的增量：宿主那边只留最后 8000
---- 个字符，前端也只会拿它整块显示。发增量的话两端都得自己攒，而"攒"这件事
---- 一旦两边各攒一份，断一次线就会错位。
+--- ⚠️ **It pushes the full text so far**, not the delta: the host keeps only the last 8000
+--- characters, and the frontend displays it as one block. With deltas, both ends would have to accumulate, and once
+--- both sides accumulate separately, a single disconnect causes misalignment.
 local function stream_request(nota, messages, on_delta)
   local bail, env = preflight(nota)
   if bail then
     return bail
   end
 
-  -- 缓冲区：块边界**既不是行边界也不保证落在字符边界上**（跨 UTF-8 那个由
-  -- 宿主保证不劈开），所以只有"攒到换行"才算收到一整行。
+  -- Buffer: chunk boundaries are **neither line boundaries nor guaranteed to fall on character boundaries** (the host
+  -- guarantees not to split UTF-8), so a full line is only received once a newline is buffered.
   local buf = ""
   local acc = ""
   local saw_frame = false
@@ -383,7 +383,7 @@ local function stream_request(nota, messages, on_delta)
   local done = false
   local stream_error = nil
   local last_sent = ""
-  -- 上一次往外推的时刻。`-STREAM_PUSH_MS` 是为了让**第一段**立刻推出去。
+  -- Timestamp of the last push. `-STREAM_PUSH_MS` ensures the **first chunk** is pushed immediately.
   local last_push = -STREAM_PUSH_MS
 
   local function consume_line(line)
@@ -467,7 +467,7 @@ local function stream_request(nota, messages, on_delta)
     return {
       ok = false,
       error = r.error or T("The request failed for an unknown reason."),
-      -- ⚠️ 半截也带回去：连接是"答到一半断的"时候，这几百个字常常已经有用。
+      -- ⚠️ Return partial text too: when the connection drops mid-answer, these few hundred characters are often still useful.
       partial = acc,
     }
   end
@@ -486,15 +486,15 @@ local function stream_request(nota, messages, on_delta)
   end
 
   if not saw_frame then
-    -- 一行 `data:` 都没有 ⇒ 对方**不认流式**，这份就是整段那种响应。
-    -- 照整段那条路解一次（`ask` 那边看到 `ok` 就直接用了）。
+    -- No `data:` lines at all ⇒ the other side **does not support streaming**; this is a full-response payload.
+    -- Parse it once via the full-response path (`ask` uses `ok` directly if present).
     return read_reply(r)
   end
 
   if acc == "" then
-    -- ⚠️ 有 `data:` 行、却一个字都没有：这是**真的空回答**（模型只吐了
-    -- 几个 `delta` 里没有 content 的帧）。如实说，别退回整段再要一次——
-    -- 那会白花一次钱，而且很可能还是空的。
+    -- ⚠️ `data:` lines present but no characters: this is a **genuinely empty answer** (the model only emitted
+    -- frames without content in `delta`). Report it as-is; do not fall back and request again —
+    -- that wastes money and will likely still be empty.
     return {
       ok = false,
       error = saw_reasoning
@@ -511,9 +511,9 @@ local function stream_request(nota, messages, on_delta)
   return { ok = true, text = acc, partial = acc }
 end
 
---- 这一轮走哪条路。**判断只在这一处**（`chat.lua::M.send` 不知道也不该知道）。
+--- Which path this turn takes. **The decision is made only here** (`chat.lua::M.send` neither knows nor should know).
 ---
---- ⚠️ 退回整段那三行的判据是 `partial == ""`，理由见本段顶上那个表。
+--- ⚠️ The fallback-to-full criterion is `partial == ""`; rationale in the table at the top of this section.
 function M.ask(nota, messages, on_delta)
   if not (on_delta and util.stream_on(nota)) then
     return request(nota, messages)
@@ -526,9 +526,9 @@ function M.ask(nota, messages, on_delta)
   return request(nota, messages)
 end
 
--- ⚠️ **这一行不能漏**：Lua 的 `require` 在模块块什么都不返回时，会把
--- `package.loaded["request"]` 记成 `true`，于是 `require("request")` 拿回来的是
--- 一个布尔值——调用点上那句 `request.ask(...)` 报的是
+-- ⚠️ **This line must not be omitted**: when a Lua `require` returns nothing from the module block, it records
+-- `package.loaded["request"]` as `true`, so `require("request")` gets back
+-- a boolean — the `request.ask(...)` at the call site reports
 -- `attempt to index a boolean value (upvalue 'request')`，
--- 而**报错的位置在另一份文件里**，看着像是 `chat.lua` 出了问题。
+-- and **the error location is in another file**, making it look like `chat.lua` is broken.
 return M

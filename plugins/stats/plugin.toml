@@ -1,41 +1,41 @@
-# 写作统计插件（内置）。原名「写作心电图」，2026-09-27 用户要求改名。
+# Writing statistics plugin (built-in). Originally named "Writing ECG", renamed at user request on 2026-09-27.
 #
-# ⚠️⚠️ **`id` 是 `nota.stats`，2026-09-27 跟着改名一起换了**（原来是 `nota.heartbeat`）。
-#    id 是**存储键**不是名字，换它等于换一本账：`paths::plugin_data_dir()` 按 id 拼路径，
-#    `plugins.toml` 的启用状态、`trusted-keys.toml` 的来路记录也都按 id 索引
-#    （`plugin/installed.rs`），新 id 名下三样都没有。
-#    ⚠️ **这一次不必搬家**：用户 2026-09-27 明确说「现在还没有用户」。真要搬的话得加一条
-#    一次性搬家（数据目录 ＋ 那条"已经打开过"的记录——release 档下没记过是**关**的，
-#    `Installed::没记过时开不开`），那是另一件事，别顺手做。
+# ⚠️⚠️ **`id` is `nota.stats`, renamed together on 2026-09-27** (previously `nota.heartbeat`).
+# id is a **storage key**, not a name; changing it is like switching ledgers: `paths::plugin_data_dir()` builds paths by id,
+# `plugins.toml`'s enabled state and `trusted-keys.toml`'s provenance records are also indexed by id
+# (`plugin/installed.rs`); under the new id none of the three exist.
+# ⚠️ **No migration needed this time**: user explicitly said on 2026-09-27 "there are no users yet". If migration were needed, add a
+# one-time migration (data directory + that "already opened" record — in release builds, unrecorded means **off**,
+# `Installed::没记过时开不开`); that's a separate task, don't do it casually.
 #
-# 能力四条，**每一条都有实际用到的地方**：
+# Four capabilities, **each one is actually used**:
 #
-#   document.read  —— 数当前文档的**字/词数**（`nota.document.stats().words`：
-#                     中文一字算 1 ＋ 连续英文/数字算 1 个词，2026-09-27 起）。
-#                     那是这块面板唯一的原料，一个字节都不改文档。
-#   ui.panel       —— 右侧那一页：大数字 ＋ 曲线 ＋ 开始/暂停/终止那几颗按钮。
-#   data.own       —— 「今日那本账」的落点（`nota.data`，2026-09-27 加）。
-#                     落点固定在 `$XDG_DATA_HOME/nota/plugin-data/<插件 id>/`，
-#                     拿不到别的插件的、更拿不到用户的文档。
-#   settings.own   —— 窗口秒数那一格（2026-10-04 加）。值由**宿主**写进
-#                     `plugin-settings/nota.stats.toml`（见下面能力表那一行的说明）。
+# document.read  —— count the current document's **characters/words** (`nota.document.stats().words`:
+# one CJK char counts as 1 + a run of English/digits counts as 1 word, since 2026-09-27).
+# That's the only input for this panel; it doesn't modify a single byte of the document.
+# ui.panel       —— the right-side page: big number + curve + start/pause/stop buttons.
+# data.own       —— where "today's ledger" lives (`nota.data`, added 2026-09-27).
+# Location fixed at `$XDG_DATA_HOME/nota/plugin-data/<插件 id>/`,
+# cannot access other plugins' data, let alone the user's documents.
+# settings.own   —— the window-seconds field (added 2026-10-04). Value is written by the **host** into
+# `plugin-settings/nota.stats.toml` (see the note on that row in the capability table below).
 #
-# ⚠️ **没有** `ui.menu`：这个插件不往菜单里放东西。它**有**动作（「开始记录」
-#    「暂停」「继续」「终止」「再来一轮」「制作分享图」），但那几颗按钮都长在
-#    **面板里**（`kind = "buttons"` ＋ `nota.command.register`），没有一条进菜单。
-# ⚠️ **没有** `fs.*` / `network.*`：它不碰工作区、更不出网。
-# ⚠️ 「统计打字速度」这件事听起来像要读键盘，其实不是——数的是**文档自己的
-#    长度**变化（`main.lua` 顶上那段写着这件事）。所以它也不需要任何
-#    系统权限，跟强制专注模式那种"看窗口焦点"的完全是两回事。
+# ⚠️ **No** `ui.menu`: this plugin adds nothing to menus. It **has** actions ("Start recording"
+# "Pause" "Resume" "Stop" "Another round" "Make share image"), but those buttons live
+# **in the panel** (`kind = "buttons"` + `nota.command.register`); none go into menus.
+# ⚠️ **No** `fs.*` / `network.*`: it doesn't touch the workspace, let alone go online.
+# ⚠️ "Counting typing speed" sounds like it needs keyboard access, but it doesn't — it counts the **document's own
+# length** changes (documented at the top of `main.lua`). So it needs no
+# system permissions either; completely different from focus-mode features that "watch window focus".
 #
-# ⚠️ 落盘的**只有"今日"那一本**（`days.txt`，纯文本，一天一行头、一分钟一行）。
-#    一轮的账**仍然只在内存里**：一轮是"刚才那场运动"，重启之后还在才是怪的
-#    （理由在 `main.lua` 顶上"账上记的不止这一轮"那一节）。
-#    ⚠️ 用户删了那个文件**不会坏事**：只是今天的账从头开始（同一节写着）。
+# ⚠️ **Only "today's" ledger** is persisted (`days.txt`, plain text, one header line per day, one line per minute).
+# A round's ledger **stays in memory only**: a round is "that last session"; it would be odd for it to survive a restart
+# (reasoning in the "the ledger records more than this round" section at the top of `main.lua`).
+# ⚠️ If the user deletes that file **nothing breaks**: today's ledger just starts over (same section).
 #
-# ⚠️ 这个插件是**面板心跳**的第一个用户：`register_panel{ live = true }`
-#    让宿主每秒喊它一次"该重拉了"。机制与代价在 `src-tauri/src/heartbeat.rs`
-#    顶上那段，以及 `docs/12` §4.7a。
+# ⚠️ This plugin is the first user of the **panel heartbeat**: `register_panel{ live = true }`
+# makes the host ping it once per second to "re-pull". Mechanism and cost in the top section of `src-tauri/src/heartbeat.rs`
+# and `docs/12` §4.7a.
 
 [plugin]
 id          = "nota.stats"
@@ -48,41 +48,41 @@ license     = "BSD-2-Clause"
 authors     = ["Leo Lee"]
 entry       = "main.lua"
 
-# 这个插件认哪些界面语言。规则同别的内置插件（`docs/11` §2.4）。
-# ⚠️ 必须含 `en`（没命中时的兜底，缺了宿主判这份清单不合法）。
+# Which UI languages this plugin supports. Same rules as other built-in plugins (`docs/11` §2.4).
+# ⚠️ Must include `en` (fallback when nothing matches; the host rejects the list without it).
 langs = ["zh-CN", "en"]
 
 capabilities = [
   "document.read",   # 数字/词数（nota.document.stats().words）
   "ui.panel",        # 右侧那一页：数字 ＋ 曲线
   "data.own",        # 今日那本账（nota.data，落在插件自己的数据目录里）
-  # ⚠️ 2026-10-04 加的第四条：**「设置 → 拓展」上那根滑杆**。
-  #    用户在那一页拖的值由**宿主**写进这个插件自己的设置文件
-  #    （`plugin-settings/nota.stats.toml`）——宿主去写一个文件，
-  #    当然得先有这个能力（同 `process.devserver` 那条判据：
-  #    能力放行的是"这件事"，不是"这类事"）。
-  #    ⚠️ 声明 `[[settings]]` 而没申请它，清单直接判不合法。
+  # ⚠️ Fourth item added 2026-10-04: **the slider on "Settings → Extensions"**.
+  # The value the user drags on that page is written by the **host** into this plugin's own settings file
+  # (`plugin-settings/nota.stats.toml`) — the host writing a file
+  # naturally requires this capability first (same criterion as `process.devserver`:
+  # a capability grants "this thing", not "this kind of thing").
+  # ⚠️ Declaring `[[settings]]` without requesting it makes the manifest invalid.
   "settings.own",    # 窗口秒数那根滑杆（nota.settings ＋ 下面的 [[settings]]）
 ]
 
-# 官方插件仓库。更新包仍须通过 SHA-256 与包签名校验。
+# Official plugin repository. Update packages must still pass SHA-256 and package signature verification.
 [update]
 manifest = "https://github.com/Nota-MD/Nota-plugins/releases/latest/download/latest.json"
 
-# ── 请宿主画的那一格设置（2026-10-04 加）────────────────────────────────
+# ── The settings field the host is asked to render (added 2026-10-04) ────────────────
 #
-# 用户 2026-10-04：「统计打字速度，不要统计全局的，应该统计某一个德尔塔t内的
-# 打字数量。这个德尔塔t可以在拓展的设置页面更改，默认为5秒。应该是一个托条，
-# 从1秒到1分钟可选。」
+# User 2026-10-04: "For typing speed stats, don't count globally; count the number of
+# keystrokes within some delta t. This delta t should be changeable on the extension settings page, default 5 seconds. It should be a slider,
+# selectable from 1 second to 1 minute."
 #
-# 于是那个"最近一分钟"的滑动窗口改成了这一格；滑杆由**宿主**画在
-# 「设置 → 拓展」这一页上（形状的规矩见 `docs/11`「给拓展做一格设置」）。
+# So the "last minute" sliding window became this field; the slider is rendered by the **host** on
+# the "Settings → Extensions" page (shape rules in `docs/11` "making a settings field for an extension").
 #
-# ⚠️ `label` / `help` 写**英语原文**（清单是英语的），译文进 `lang/zh-CN.toml`，
-#    键就是下面这两句原文——与 `name` / `description` 同一条规矩。
-# ⚠️ 值落在插件自己的设置文件里，插件用 `nota.settings.get("window_seconds")` 读
-#    （`main.lua::窗口毫秒`）。**默认值两边都有一份**（这里是 5，插件里也夹一次）：
-#    清单里的那份是给界面画的，插件里那份是"文件被手改坏了"时的兜底。
+# ⚠️ `label` / `help` are written in **English** (the manifest is English); translations go in `lang/zh-CN.toml`,
+# keyed by the two English strings below — same rule as `name` / `description`.
+# ⚠️ The value lives in the plugin's own settings file; the plugin reads it via `nota.settings.get("window_seconds")`
+# (`main.lua::窗口毫秒`). **The default exists in both places** (5 here, also clamped in the plugin):
+# the manifest copy is for rendering the UI; the plugin copy is the fallback when "the file was hand-edited badly".
 [[settings]]
 key     = "window_seconds"
 kind    = "range"

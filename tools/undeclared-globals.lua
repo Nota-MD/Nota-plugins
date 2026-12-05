@@ -1,39 +1,39 @@
--- 插件里**不许出现"没声明就赋值"的名字**（每个 `.lua` 文件单独过一遍）。
+-- No undeclared-assignment names allowed in plugins (check each `.lua` file separately).
 --
--- 用法（在仓库根目录）：
+-- Usage (from repo root):
 --
 -- ```sh
 -- podman exec -u 1000 -w "$PWD" tauri-dev lua tools/undeclared-globals.lua plugins/git/main.lua
 -- ```
 --
--- 退出码：0 = 干净；1 = 这个文件里出现了没声明就赋值的名字（并列出是哪几行）。
+-- Exit code: 0 = clean; 1 = this file has undeclared-assignment names (with line numbers listed).
 --
--- # 为什么要它
+-- # Why this exists
 --
--- 2026-10-09 用户那张截图（`attempt to get length of a nil value (global 'picked')`）：
--- 2026-09-29 拆 `diff.lua` 时，`show_diff` / `show_graph` / `picked` / `compared`
--- 四个模块级 `local` 声明写在同一个块里被整块删掉了。**没声明的名字不是语法错误**
--- ——它只是一次全局赋值，而一个插件一个 Lua 状态，名字撞不到别人，读写全通。
--- 于是这个错**撑了十天**，露头的方式是用户点开提交树时 `#nil` 当场抛错。
+-- 2026-10-09 user screenshot (`attempt to get length of a nil value (global 'picked')`):
+-- 2026-09-29 when splitting `diff.lua`, `show_diff` / `show_graph` / `picked` / `compared`
+-- four module-level `local` declarations in the same block were deleted wholesale. **Undeclared names are not syntax errors**
+-- — it's just a global assignment, and one plugin has one Lua state, so names can't collide with others; reads and writes all work.
+-- So this bug **survived ten days**, surfacing when the user opened the commit tree and `#nil` threw immediately.
 --
--- 运行期那一半由 `tools/git-panel-test.lua` 按着（它真跑 `on_load` 与面板渲染）；
--- 这一份管的是**静态那一半**：名字在源码里有没有 `local`。
+-- The runtime half is covered by `tools/git-panel-test.lua` (it actually runs `on_load` and panel rendering);
+-- this one covers the **static half**: whether the name has a `local` in the source.
 --
--- # 判据（写清楚它的边界，别当它是个完整的 Lua 分析器）
+-- # Criteria (state its boundaries clearly; don't treat it as a full Lua analyzer)
 --
--- 扫 `^%s*名字 =` 这种行（后面不是 `=`，排除 `==`），三层过滤：
+-- Scan lines like `^%s*名字 =` (not followed by `=`, excluding `==`), with three filters:
 --
--- 1. **不在 `{}` 里**。Lua 里 `{` 只可能是表构造器（代码块走 `do…end`），
---    所以深度 > 0 的行是字段、不是语句——`kind = "text"` 那种整片整片的字段
---    就是这么排掉的。
--- 2. 名字在**同一份文件**里被 `local` 过（`local a, 名字` / `local 名字 = …` /
---    `local function 名字`）**或**是某个函数的形参，就算过——**不按作用域**核对。
--- 3. 不是 Lua 的关键字（`for` / `if` / `return` 那几张脸）。
+-- 1. **Not inside `{}`**. In Lua, `{` can only be a table constructor (code blocks use `do…end`),
+-- so lines with depth > 0 are fields, not statements—whole swaths of fields like `kind = "text"`
+-- are filtered out this way.
+-- 2. The name is `local`'d in the **same file** (`local a, 名字` / `local 名字 = …` /
+-- `local function 名字`) **or** is a function parameter—then it passes; **no scope checking**.
+-- 3. Not a Lua keyword (the `for` / `if` / `return` faces).
 --
--- ⚠️ 所以它是**松的**：一个在别的函数里 `local` 过的名字，在这里被当全局写也不会报。
--- 松是有意的——宁可不报，也不要为了报一次而写一个 Lua 词法分析器。它对
--- 2026-10-09 那种"整个声明块一起没了"的错**够用**（那种情况下全文件都没有那三个 `local`）。
--- ⚠️ 它不查**读**未声明的全局（那要运行期才知道，见上面 `git-panel-test.lua` 那一句）。
+-- ⚠️ So it's **loose**: a name `local`'d in another function won't be reported when written as a global here.
+-- Loose is intentional—better to miss than to write a Lua lexer just to catch one case. It's
+-- **sufficient** for the 2026-10-09 "whole declaration block gone" bug (in that case all three `local` are absent from the whole file).
+-- ⚠️ It does not check **reads** of undeclared globals (that requires runtime; see the `git-panel-test.lua` line above).
 
 local path = arg and arg[1]
 if not path or path == "" then
@@ -47,7 +47,7 @@ if not fh then
   os.exit(2)
 end
 
---- Lua 的关键字（`local if = …` 这种写法本身就不合法，但别让它进"已声明"那张表）。
+--- Lua keywords (`local if = …` is itself invalid syntax, but don't let it into the "declared" table).
 local KEYWORDS = {
   ["and"] = true, ["break"] = true, ["do"] = true, ["else"] = true,
   ["elseif"] = true, ["end"] = true, ["false"] = true, ["for"] = true,
@@ -67,10 +67,10 @@ local function note_declared(snippet)
   end
 end
 
---- 把这一行变成"只剩代码"的样子：字符串、注释都抹掉（表字段与赋值都藏在
---- 那两种东西后面，抹掉之后剩下的括号才数得准）。
---- ⚠️ 字符串在这里**不可能跨行**（Lua 只有长字符串能跨，而本仓的插件里没有把
---- `{}` 写进长字符串的写法）——所以按行处理是够的。
+--- Reduce this line to "code only": strip strings and comments (table fields and assignments hide behind
+--- those two things; only after stripping can the remaining parentheses be counted correctly).
+--- ⚠️ Strings here **cannot span lines** (only long strings in Lua can, and plugins in this repo never write
+--- `{}` into long strings)—so per-line processing is sufficient.
 local function strip(code)
   return (code:gsub('"[^"]*"', '""'):gsub("'[^']*'", "''"):gsub("%-%-.*$", ""))
 end
@@ -80,7 +80,7 @@ for line in fh:lines() do
   line_no = line_no + 1
   local code = strip(line)
 
-  -- 声明：`local function 名字` / `local 名字 [, 名字…] [= …]`，以及形参表。
+  -- Declarations: `local function 名字` / `local 名字 [, 名字…] [= …]`, plus parameter lists.
   local fname = code:match("^%s*local%s+function%s+([A-Za-z_][A-Za-z0-9_]*)")
   if fname then
     note_declared(fname)
@@ -94,8 +94,8 @@ for line in fh:lines() do
     note_declared(params)
   end
 
-  -- 赋值：`名字 =`，且后面不是 `=`（那只可能是 `==`）。`名字.字段 =` 与
-  -- `名字[键] =` 都不匹配（名字后面紧跟的不是等号）。
+  -- Assignments: `名字 =`, not followed by `=` (that can only be `==`). `名字.字段 =` and
+  -- `名字[键] =` don't match (the name isn't immediately followed by an equals sign).
   local target, rest = code:match("^%s*([A-Za-z_][A-Za-z0-9_]*)%s*=(.*)$")
   if depth == 0 and target and rest:sub(1, 1) ~= "=" and not KEYWORDS[target] then
     assigns[#assigns + 1] = { line = line_no, name = target }

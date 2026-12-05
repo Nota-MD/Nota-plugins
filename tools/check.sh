@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# 本仓库自己的闸（2026-10-09 建的：插件搬出主仓库之后，主仓库那份
-# `tools/doc-sync-check.sh` 就扫不到这里了——**闸不能跟着文件一起搬丢**）。
+# This repo's own gate (created 2026-10-09: after the plugin moved out of the main repo, the main repo's
+# `tools/doc-sync-check.sh` no longer scans here — **the gate must not be lost along with the files**).
 #
-# 三件事：
-#   ① 行数：任何 .lua / .py / .toml 不得 >= 1000 行，> 800 报 WARN
-#      （尺子与主仓库 `docs/09` §4 同一把：目标 300–800）
-#   ② 无头测试：写作统计、AI 流式、Git 面板、图谱、反向链接、
-#      中英文间距、电子表格公式、Vim 配置档
-#   ③ 没声明就赋值（= 想写全局）的名字：所有插件一份一份过
-#      （2026-10-09 加的——那张 `global 'picked'` 的截图就是这一族）
+# Three things:
+# ① Line count: no .lua / .py / .toml may be >= 1000 lines; > 800 raises WARN
+# (same ruler as main repo `docs/09` §4: target 300–800)
+# ② Headless tests: writing stats, AI streaming, Git panel, graph, backlinks,
+# CJK/Latin spacing, spreadsheet formulas, Vim profiles
+# ③ Names assigned without declaration (= intended globals): check every plugin one by one
+# (added 2026-10-09 — the screenshot in `global 'picked'` is this family)
 #
-# 跑法（在仓库根，⚠️ 这台机器的 lua 在容器里）：
+# How to run (at repo root; ⚠️ on this machine lua is inside the container):
 #   bash tools/check.sh
 #
-# 退出码：0 = 全过；1 = 有 FAIL。
+# Exit code: 0 = all pass; 1 = some FAIL.
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -53,11 +53,11 @@ done < <(find plugins tools -type f \( -name '*.lua' -o -name '*.py' -o -name '*
 [ "$OVER" -eq 0 ] && ok "没有超限的文件"
 
 head_ "② 九份无头测试"
-# ⚠️ 三份都**必须在仓库根跑**（它们按脚本自己的位置算路径）。
+# ⚠️ All three **must be run at the repo root** (they resolve paths relative to the script's own location).
 if [ -n "$LUA" ] || command -v podman >/dev/null 2>&1; then
   for t in stats-state-test ai-stream-test personas-test git-panel-test graph-test backlinks-test cjk-spacing-test; do
     if out=$(run_lua "tools/$t.lua" 2>&1); then
-      # ⚠️ 三份的收尾行**不是同一句**（`ALL PASS（N 条断言）` / `全部通过`）
+      # ⚠️ The three do **not** share the same final line (`ALL PASS（N 条断言）` / `全部通过`)
       ok "$t：$(printf '%s' "$out" | grep -E 'ALL PASS|全部通过' | tail -1)"
     else
       fail "$t 没过："
@@ -75,9 +75,9 @@ else
 fi
 
 head_ "③ 没声明就赋值（想写全局）的名字"
-# ⚠️ 这条是**静态**的（只读源码，不跑插件）：`local` 掉了不会报错，只会留下一个
-# 恰好是 `nil` 的全局——2026-10-09 那张 `global 'picked'` 的截图就是它。
-# 运行期那一半由②里的 `git-panel-test` 按着（它真跑 `on_load` 与面板渲染）。
+# ⚠️ This one is **static** (reads source only, does not run plugins): if `local` is dropped it won't error, it just leaves a
+# global that happens to be `nil` — the 2026-10-09 screenshot `global 'picked'` is exactly this.
+# The runtime half is covered by `git-panel-test` in ② (it actually runs `on_load` and panel rendering).
 if [ -n "$LUA" ] || command -v podman >/dev/null 2>&1; then
   BAD=0
   while IFS= read -r f; do
