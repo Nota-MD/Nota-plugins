@@ -39,7 +39,14 @@ run_lua() {
   fi
 }
 
-head_ "① 行数（硬线 1000，> 800 报 WARN）"
+head_ "① Identifier semantic audit"
+if node tools/identifier-audit.mjs; then
+  ok "no literal-translation identifier candidates"
+else
+  fail "identifier semantic audit found candidates"
+fi
+
+head_ "② 行数（硬线 1000，> 800 报 WARN）"
 OVER=0
 while IFS= read -r f; do
   n=$(wc -l <"$f")
@@ -52,7 +59,7 @@ while IFS= read -r f; do
 done < <(find plugins tools -type f \( -name '*.lua' -o -name '*.py' -o -name '*.toml' \) | sort)
 [ "$OVER" -eq 0 ] && ok "没有超限的文件"
 
-head_ "② 九份无头测试"
+head_ "③ 九份无头测试"
 # ⚠️ All three **must be run at the repo root** (they resolve paths relative to the script's own location).
 if [ -n "$LUA" ] || command -v podman >/dev/null 2>&1; then
   for t in stats-state-test ai-stream-test personas-test git-panel-test graph-test backlinks-test cjk-spacing-test; do
@@ -74,7 +81,7 @@ else
   warn "没装 lua/podman —— ② 这一栏跳过"
 fi
 
-head_ "③ 没声明就赋值（想写全局）的名字"
+head_ "④ 没声明就赋值（想写全局）的名字"
 # ⚠️ This one is **static** (reads source only, does not run plugins): if `local` is dropped it won't error, it just leaves a
 # global that happens to be `nil` — the 2026-10-09 screenshot `global 'picked'` is exactly this.
 # The runtime half is covered by `git-panel-test` in ② (it actually runs `on_load` and panel rendering).
@@ -91,7 +98,7 @@ else
   warn "没装 lua/podman —— ③ 这一栏跳过"
 fi
 
-head_ "④ 兼容契约"
+head_ "⑤ 兼容契约"
 if bash tools/check-compatibility.sh; then
   ok "compatibility.json 与所有插件清单一致"
 else

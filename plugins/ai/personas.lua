@@ -31,7 +31,7 @@ local function text_of(value)
   return type(value) == "string" and util.trim(value) or ""
 end
 
-local function normalise_one(value, index)
+local function normalize_persona(value, index)
   if type(value) ~= "table" then
     return nil
   end
@@ -79,7 +79,7 @@ local function decode_file(nota, file)
   end
   local output = {}
   for index, value in ipairs(values) do
-    local persona = normalise_one(value, index)
+    local persona = normalize_persona(value, index)
     if persona then output[#output + 1] = persona end
   end
   if #output == 0 then
