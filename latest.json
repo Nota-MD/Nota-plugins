@@ -3,11 +3,13 @@
   "repository": "Nota-plugins",
   "release": "v0.13.0-beta",
   "host_api": "v2.6",
+  "host_minimum": "0.19.3-beta",
   "generated_at": "2026-11-29T07:09:02Z",
   "plugins": [
     {
       "id": "nota.ai",
       "name": "AI assistant",
+      "api": "v2.5",
       "version": "0.1.8",
       "file": "nota.ai-0.1.8.nota-plugin",
       "size": 67522,
@@ -17,6 +19,7 @@
     {
       "id": "nota.backlinks",
       "name": "Backlinks",
+      "api": "v2.3",
       "version": "0.1.0",
       "file": "nota.backlinks-0.1.0.nota-plugin",
       "size": 5405,
@@ -26,6 +29,7 @@
     {
       "id": "nota.cjk-spacing",
       "name": "CJK Spacing",
+      "api": "v2.3",
       "version": "0.1.0",
       "file": "nota.cjk-spacing-0.1.0.nota-plugin",
       "size": 4818,
@@ -35,6 +39,7 @@
     {
       "id": "nota.git",
       "name": "Git version control",
+      "api": "v2.3",
       "version": "0.1.1",
       "file": "nota.git-0.1.1.nota-plugin",
       "size": 24277,
@@ -44,6 +49,7 @@
     {
       "id": "nota.graph",
       "name": "Knowledge Graph",
+      "api": "v2.3",
       "version": "0.1.0",
       "file": "nota.graph-0.1.0.nota-plugin",
       "size": 6412,
@@ -53,6 +59,7 @@
     {
       "id": "nota.slidev",
       "name": "Slidev Slides",
+      "api": "v2.6",
       "version": "0.1.3",
       "file": "nota.slidev-0.1.3.nota-plugin",
       "size": 22242,
@@ -62,6 +69,7 @@
     {
       "id": "nota.stats",
       "name": "Writing Stats",
+      "api": "v2.3",
       "version": "0.7.0",
       "file": "nota.stats-0.7.0.nota-plugin",
       "size": 1130215,
@@ -71,6 +79,7 @@
     {
       "id": "nota-md.vim",
       "name": "Vim key profiles",
+      "api": "v2.3",
       "version": "0.1.0",
       "file": "nota-md.vim-0.1.0.nota-plugin",
       "size": 334501,

@@ -39,6 +39,13 @@ run_lua() {
   fi
 }
 
+head_ "⓪ Host/API metadata sync"
+if node tools/check-metadata-sync.mjs; then
+  ok "host API, manifests, compatibility.json, latest.json and API docs agree"
+else
+  fail "host/API metadata is inconsistent"
+fi
+
 head_ "① Identifier semantic audit"
 if node tools/identifier-audit.mjs; then
   ok "no literal-translation identifier candidates"
@@ -96,13 +103,6 @@ if [ -n "$LUA" ] || command -v podman >/dev/null 2>&1; then
   [ "$BAD" -eq 0 ] && ok "所有插件的每一份 .lua 都干净"
 else
   warn "没装 lua/podman —— ③ 这一栏跳过"
-fi
-
-head_ "⑤ 兼容契约"
-if bash tools/check-compatibility.sh; then
-  ok "compatibility.json 与所有插件清单一致"
-else
-  fail "兼容契约不一致"
 fi
 
 printf '\n%s── 汇总%s\n' "$B" "$N"

@@ -66,7 +66,8 @@ Nota 那四个内置插件的**源码与发布仓库**（2026-10-09 从主仓库
 - `tools/undeclared-globals.lua` —— 静态扫"没声明就赋值"的名字（＝ 想写全局）
 - `tools/stub-openai.py` / `tools/stub-slidev.py` —— 开发那两个插件时用的假服务
 - `tools/check.sh` —— 本仓库自己的闸（行数 ＋ 上述无头测试 ＋ 没声明就赋值的名字）
-- `compatibility.json` / `tools/check-compatibility.sh` —— 宿主 API 与所有插件版本的发布契约
+- `compatibility.json` / `tools/check-compatibility.sh` —— 宿主 API、每个插件要求的最低
+  API 与插件版本的发布契约
 - `.github/workflows/verify.yml` —— push / PR 自动跑兼容契约与全部插件自检
 
 ## 当前插件
@@ -107,6 +108,10 @@ python3 tools/pack-plugin.py plugins/git
 后即可检查更新。版本字符串可以带 beta，但 GitHub Release 需要作为 latest 发布，
 这样固定地址才会指向新版本。
 
+GitHub Release 标签采用 `release-20270101` 这样的滚动日期快照。拓展自身仍使用
+独立的语义版本。详见 [`docs/RELEASES.md`](docs/RELEASES.md)：每次只上传版本发生
+变化的拓展，`latest.json` 中未变化的条目继续指向旧 Release 的包。
+
 ## 规矩（照主仓库同一套，别松）
 
 1. ⚠️ **变量名一律 ASCII**：Lua 的标识符不许有非 ASCII 字符，写了是**语法错误**，
@@ -121,3 +126,6 @@ python3 tools/pack-plugin.py plugins/git
 6. ⚠️ **拓展 API 版本使用 `vMAJOR.MINOR`**，例如 `v2.6`。次版本只做向后兼容的新增，
    主版本允许不兼容变更。宿主只接受主版本相同、且请求次版本不高于宿主支持次版本的
    拓展。
+   `plugin.toml` 里的 `api` 是**该插件要求的最低宿主 API**，不是“复制宿主最新版本”；
+   所以 `v2.3`、`v2.5`、`v2.6` 可以同时存在。`compatibility.json.plugin_api` 与
+   `latest.json` 中每个插件的 `api` 必须原样复制清单值，宿主当前版本单独记录。

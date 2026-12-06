@@ -12,11 +12,25 @@ jobs:
   verify:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
+    env:
+      NOTA_HOST_REPO: .nota-host
     steps:
       - uses: actions/checkout@v4
+      - name: Check out Nota host
+        uses: actions/checkout@v4
+        with:
+          repository: Nota-MD/Nota
+          path: .nota-host
+          persist-credentials: false
       - name: Install Lua
         run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Metadata and API contract
+        env:
+          NOTA_HOST_REPO: .nota-host
+        run: node tools/check-metadata-sync.mjs
       - name: Compatibility contract
+        env:
+          NOTA_HOST_REPO: .nota-host
         run: bash tools/check-compatibility.sh
       - name: Official plugin checks
         run: bash tools/check.sh

@@ -55,7 +55,8 @@ are checked out side by side. Set `NOTA_PLUGINS_DIR` to override that location.
 - `plugins/<id>/lang/` — translations keyed by English source strings
 - `tools/pack-plugin.py` — package a directory as `.nota-plugin`, with optional signing
 - `tools/check.sh` — repository checks and headless extension tests
-- `compatibility.json` — host API and extension version contract
+- `compatibility.json` — host API, per-extension minimum API and extension
+  version contract
 
 ## Development
 
@@ -87,6 +88,11 @@ compatible and may add APIs. Major versions may contain incompatible changes. A 
 extensions from the same major version whose requested minor version is not newer than the
 host API.
 
+The `api` in each `plugin.toml` is the minimum host API that extension requires,
+not a copy of the newest host API. Thus `v2.3`, `v2.5`, and `v2.6` can coexist.
+`compatibility.json.plugin_api` and `latest.json.plugins[].api` must copy the
+manifest value exactly; the host version is stored separately.
+
 ## Updates and release metadata
 
 Packages and release notes are published under
@@ -98,6 +104,11 @@ installed extensions read
 `https://github.com/Nota-MD/Nota-plugins/releases/latest/download/latest.json` when they
 declare that URL in `[update] manifest`. A release may be labelled beta while still being
 GitHub's latest release; this is required for the stable latest-manifest URL to advance.
+
+GitHub Release tags are rolling date snapshots such as `release-20270101`.
+Extension versions remain independent semantic versions. See
+[`docs/RELEASES.md`](docs/RELEASES.md): only changed packages are uploaded, and
+unchanged entries in `latest.json` may continue to point at older Releases.
 
 ## Contributing
 
