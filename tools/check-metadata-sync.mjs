@@ -10,10 +10,7 @@ const hostArgument = args.indexOf("--host-repo");
 const explicitHost = hostArgument >= 0 ? args[hostArgument + 1] : process.env.NOTA_HOST_REPO;
 const hostCandidates = explicitHost
   ? [explicitHost]
-  : [
-      path.join(repoRoot, "..", "Nota-fresh"),
-      path.join(repoRoot, "..", "Nota"),
-    ];
+  : [path.join(repoRoot, "..", "Nota")];
 const hostRepo = hostCandidates
   .map((candidate) => path.resolve(repoRoot, candidate))
   .find((candidate) => fs.existsSync(path.join(candidate, "src-tauri", "src", "plugin", "manifest.rs")));
