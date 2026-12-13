@@ -19,7 +19,7 @@
 [plugin]
 id          = "nota.git"
 name        = "Git version control"
-version     = "0.1.1"
+version     = "0.1.2"
 api         = "v2.3"
 
 description = "See changes, compare diffs and commit. Uses the system git command and respects your gitconfig and hooks."

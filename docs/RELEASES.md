@@ -1,10 +1,10 @@
 # Rolling releases
 
 GitHub Releases in this repository are rolling distribution snapshots. Their
-tags use the release date:
+tags and titles use the update date and that day's sequence number:
 
 ```text
-release-20270101
+update-20270101-1
 ```
 
 Plugin versions remain independent semantic versions in `plugin.toml`. A date
@@ -35,8 +35,8 @@ therefore point into several historical Releases.
 - Every changed plugin package must be signed by the official extension key.
 - The release must fail if a changed package's signer differs from the signer
   recorded for its installed lineage.
-- A second release on the same date uses `release-YYYYMMDD.2`,
-  `release-YYYYMMDD.3`, and so on; the first remains unsuffixed.
+- A second release on the same date uses `update-YYYYMMDD-2`,
+  `update-YYYYMMDD-3`, and so on; the first is `-1`.
 
 ## Client behavior
 

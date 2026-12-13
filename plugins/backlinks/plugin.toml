@@ -1,7 +1,7 @@
 [plugin]
 id          = "nota.backlinks"
 name        = "Backlinks"
-version     = "0.1.0"
+version     = "0.1.1"
 api         = "v2.3"
 
 description = "List the notes that link to the current note, the notes it links to, and unresolved links."

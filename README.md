@@ -105,8 +105,8 @@ installed extensions read
 declare that URL in `[update] manifest`. A release may be labelled beta while still being
 GitHub's latest release; this is required for the stable latest-manifest URL to advance.
 
-GitHub Release tags are rolling date snapshots such as `release-20270101`.
-Extension versions remain independent semantic versions. See
+GitHub Release tags and titles are rolling date snapshots such as
+`update-20270101-1`. Extension versions remain independent semantic versions. See
 [`docs/RELEASES.md`](docs/RELEASES.md): only changed packages are uploaded, and
 unchanged entries in `latest.json` may continue to point at older Releases.
 
