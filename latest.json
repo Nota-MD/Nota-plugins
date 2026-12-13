@@ -1,90 +1,90 @@
 {
   "schema": 1,
   "repository": "Nota-plugins",
-  "release": "update-20261213-1",
+  "release": "update-20261213-2",
   "host_api": "v2.6",
   "host_minimum": "0.19.3-beta",
-  "generated_at": "2026-12-13T12:39:03Z",
+  "generated_at": "2026-12-13T12:59:35Z",
   "plugins": [
     {
       "id": "nota.ai",
       "name": "AI assistant",
       "api": "v2.5",
-      "version": "0.1.9",
-      "file": "nota.ai-0.1.9.nota-plugin",
-      "size": 64760,
-      "sha256": "ca79aa9580da4093babe6f9240dc72f6ee8300efb8fc4c2029a6a994b127fbd1",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota.ai-0.1.9.nota-plugin"
+      "version": "0.1.10",
+      "file": "nota.ai-0.1.10.nota-plugin",
+      "size": 64762,
+      "sha256": "e807c883feaeb8cd17c88647af60d501ef3b93c5365e82f1d43024cf587002a2",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota.ai-0.1.10.nota-plugin"
     },
     {
       "id": "nota.backlinks",
       "name": "Backlinks",
       "api": "v2.3",
-      "version": "0.1.1",
-      "file": "nota.backlinks-0.1.1.nota-plugin",
+      "version": "0.1.2",
+      "file": "nota.backlinks-0.1.2.nota-plugin",
       "size": 5736,
-      "sha256": "d4cec0b8a66dda29b163787ce67e33f8d72e9d2dbd3e062da0de4e364ab48422",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota.backlinks-0.1.1.nota-plugin"
+      "sha256": "145b00ac53e95560d0e51d642d443fdd071981ab06c975a6a4801436a5730761",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota.backlinks-0.1.2.nota-plugin"
     },
     {
       "id": "nota.cjk-spacing",
       "name": "CJK Spacing",
       "api": "v2.3",
-      "version": "0.1.1",
-      "file": "nota.cjk-spacing-0.1.1.nota-plugin",
-      "size": 5150,
-      "sha256": "88f9fe0fc2ecc81f256958f70dd5143495365a486c9df57faeae3c6e03622b8d",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota.cjk-spacing-0.1.1.nota-plugin"
+      "version": "0.1.2",
+      "file": "nota.cjk-spacing-0.1.2.nota-plugin",
+      "size": 5149,
+      "sha256": "0d82d07b60528fbf6c65467918e523afaa5d4214086f59bc6fd96df4e3a0d232",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota.cjk-spacing-0.1.2.nota-plugin"
     },
     {
       "id": "nota.git",
       "name": "Git version control",
       "api": "v2.3",
-      "version": "0.1.2",
-      "file": "nota.git-0.1.2.nota-plugin",
-      "size": 23490,
-      "sha256": "d8630f4e4b788495b9cce338b4d1bb32a63ff6c0491c67ece7b2c6b5ef887dac",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota.git-0.1.2.nota-plugin"
+      "version": "0.1.3",
+      "file": "nota.git-0.1.3.nota-plugin",
+      "size": 23486,
+      "sha256": "55e8f87c47f1915ce1c3d01c0ce617fcf82d6d26ca044e0674cc1669d22d35f5",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota.git-0.1.3.nota-plugin"
     },
     {
       "id": "nota.graph",
       "name": "Knowledge Graph",
       "api": "v2.3",
-      "version": "0.1.1",
-      "file": "nota.graph-0.1.1.nota-plugin",
-      "size": 6743,
-      "sha256": "ec0c19d88eb5c7c9314744a44ca6fdbd63e39a06799f4ed0b2de927f96e2035c",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota.graph-0.1.1.nota-plugin"
+      "version": "0.1.2",
+      "file": "nota.graph-0.1.2.nota-plugin",
+      "size": 6742,
+      "sha256": "1ad3c89862d53b0d564898f1a5cf57e56a8f6b6c6a4a19c54d633e8c11ee91b1",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota.graph-0.1.2.nota-plugin"
     },
     {
       "id": "nota.slidev",
       "name": "Slidev Slides",
       "api": "v2.6",
-      "version": "0.1.4",
-      "file": "nota.slidev-0.1.4.nota-plugin",
-      "size": 21744,
-      "sha256": "c8b00f145d6d7ab9cb83968502a653e2ae6fe0ea636dd8ab63e97279b1d473e7",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota.slidev-0.1.4.nota-plugin"
+      "version": "0.1.5",
+      "file": "nota.slidev-0.1.5.nota-plugin",
+      "size": 21745,
+      "sha256": "28e0be2e480127abd901a62957e786fe53f7ae4bce11685d0452f3477306130f",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota.slidev-0.1.5.nota-plugin"
     },
     {
       "id": "nota.stats",
       "name": "Writing Stats",
       "api": "v2.3",
-      "version": "0.7.1",
-      "file": "nota.stats-0.7.1.nota-plugin",
-      "size": 1128306,
-      "sha256": "1d0c61a8e7348bdb3e83025a3cfebc1c7d4da2d02c65a4efe437760862c7d5a8",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota.stats-0.7.1.nota-plugin"
+      "version": "0.7.2",
+      "file": "nota.stats-0.7.2.nota-plugin",
+      "size": 1128308,
+      "sha256": "3c3bcc8db982e5ebd2e8d70e66ef5ff106aee08ab004c5e72f1bcc94f472e190",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota.stats-0.7.2.nota-plugin"
     },
     {
       "id": "nota-md.vim",
       "name": "Vim key profiles",
       "api": "v2.3",
-      "version": "0.1.1",
-      "file": "nota-md.vim-0.1.1.nota-plugin",
-      "size": 334831,
-      "sha256": "b5a1f0438c64e10962e7d595be91633aa3a08096f76243bdb706b2058cf23ce0",
-      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-1/nota-md.vim-0.1.1.nota-plugin"
+      "version": "0.1.2",
+      "file": "nota-md.vim-0.1.2.nota-plugin",
+      "size": 334832,
+      "sha256": "d13563c6cceb250791661f444a5dac66068b4e92f8cd8db29a8f7976ebaf6d64",
+      "url": "https://github.com/Nota-MD/Nota-plugins/releases/download/update-20261213-2/nota-md.vim-0.1.2.nota-plugin"
     }
   ]
 }

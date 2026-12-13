@@ -16,7 +16,7 @@
 [plugin]
 id          = "nota.ai"
 name        = "AI assistant"
-version     = "0.1.9"
+version     = "0.1.10"
 api         = "v2.5"
 
 description = "Writing assistant: polish, continue, summarize, translate. Bring your own API key."

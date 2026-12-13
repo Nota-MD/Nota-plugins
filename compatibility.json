@@ -14,13 +14,13 @@
     "nota-md.vim": "v2.3"
   },
   "plugins": {
-    "nota.ai": "0.1.9",
-    "nota.backlinks": "0.1.1",
-    "nota.cjk-spacing": "0.1.1",
-    "nota.git": "0.1.2",
-    "nota.graph": "0.1.1",
-    "nota.slidev": "0.1.4",
-    "nota.stats": "0.7.1",
-    "nota-md.vim": "0.1.1"
+    "nota.ai": "0.1.10",
+    "nota.backlinks": "0.1.2",
+    "nota.cjk-spacing": "0.1.2",
+    "nota.git": "0.1.3",
+    "nota.graph": "0.1.2",
+    "nota.slidev": "0.1.5",
+    "nota.stats": "0.7.2",
+    "nota-md.vim": "0.1.2"
   }
 }

@@ -1,7 +1,7 @@
 [plugin]
 id          = "nota.cjk-spacing"
 name        = "CJK Spacing"
-version     = "0.1.1"
+version     = "0.1.2"
 api         = "v2.3"
 
 description = "Insert spaces between Chinese or Japanese text and Latin letters or digits without touching code, math, link targets, HTML, or front matter."
