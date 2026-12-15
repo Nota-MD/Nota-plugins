@@ -1,6 +1,6 @@
 {
   "host": {
-    "api": "v2.6",
+    "api": "v2.7",
     "minimum": "0.19.3-beta"
   },
   "plugin_api": {

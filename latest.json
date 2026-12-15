@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "Nota-plugins",
   "release": "update-20261213-2",
-  "host_api": "v2.6",
+  "host_api": "v2.7",
   "host_minimum": "0.19.3-beta",
   "generated_at": "2026-12-13T12:59:35Z",
   "plugins": [
